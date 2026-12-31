@@ -23,11 +23,17 @@ namespace FirstRain
             public float burn;
             public float burnTick;
             public Vector2 markedPoint;
+            public float recoil,strike;
         }
 
         private sealed class Ally
         {
             public int id;
+            public SpriteRenderer body;
+            public Vector3 aim,last;
+            public Vector2 velocity;
+            public float gait,speed;
+            public float strike;
             public GameObject node;
             public float cooldown;
         }
@@ -35,7 +41,10 @@ namespace FirstRain
         private sealed class HitEffect
         {
             public GameObject node;
-            public float remaining;
+            public float remaining,life;
+            public Vector3 start,end,scale;
+            public SpriteRenderer sprite;
+            public bool trail;
         }
 
         public static WorldCombat Instance { get; private set; }
@@ -125,7 +134,12 @@ namespace FirstRain
         {
             if (world == null) world = WorldGame.Instance;
             if (world == null || world.State == null || world.PlayerTransform == null) return;
-            if(Tactical) { if(Input.GetKeyDown(KeyCode.Escape)) EndDuel(false); return; }
+            if(Tactical)
+            {
+                if(pendingResult!=0) { if(DuelMotionProgress()<0) EndDuel(pendingResult>0); }
+                else if(Input.GetKeyDown(KeyCode.Escape)) EndDuel(false);
+                return;
+            }
             if (world.InputBlocked) return;
             int area = world.CurrentArea;
             int floor = world.CurrentFloor;
@@ -149,9 +163,12 @@ namespace FirstRain
             wetTimer = Mathf.Max(0f, wetTimer - dt);
             for (int i = enemies.Count - 1; i >= 0 && i < enemies.Count; i--) UpdateEnemy(enemies[i], dt);
             for (int i = 0; i < allies.Count; i++) UpdateAlly(allies[i], i, dt);
+            foreach(var enemy in enemies) AnimateFoe(enemy,dt);
+            foreach(var ally in allies) AnimatePartner(ally,dt);
             for (int i = effects.Count - 1; i >= 0; i--)
             {
                 effects[i].remaining -= dt;
+                TickHit(effects[i]);
                 if (effects[i].remaining > 0f) continue;
                 if (effects[i].node != null) Destroy(effects[i].node);
                 effects.RemoveAt(i);
@@ -165,6 +182,8 @@ namespace FirstRain
                 if (enemies[i].warning != null) Destroy(enemies[i].warning);
                 if (enemies[i].node != null) Destroy(enemies[i].node);
             }
+            foreach(var fx in effects) if(fx.node!=null)Destroy(fx.node);
+            effects.Clear();
             enemies.Clear();
             boss = null;
             wetTimer = shieldTime = skillTime = 0f;
@@ -203,12 +222,9 @@ namespace FirstRain
                             if (world.IsWalkable(candidate)) { position = candidate; break; }
                         }
             }
-            GameObject node = new GameObject(kind == 2 ? "旱壳龟 Boss" : kind == 1 ? "洞穴爬行兽" : "干涸生物");
+            GameObject node = new GameObject(monsterNames[kind]);
             node.transform.position = new Vector3(position.x, position.y, 0);
-            SpriteRenderer renderer = node.AddComponent<SpriteRenderer>();
-            renderer.sprite = EnemyFrame(kind);
-            renderer.sortingOrder = 30;
-            if (kind == 2) node.transform.localScale = Vector3.one * 1.15f;
+            SpriteRenderer renderer=CreatureBody(node,WorldCreatures.Foe(kind,1),30);
             Enemy enemy = new Enemy { node = node, renderer = renderer, kind = kind, maxHp = kind==4 ? 180 : kind==3 ? 68 : kind == 2 ? 240 : kind == 1 ? 54 : 42, cooldown = 1.1f };
             enemy.hp = enemy.maxHp;
             CreateHealthBar(enemy);
@@ -220,7 +236,7 @@ namespace FirstRain
         {
             float width = enemy.kind == 2 ? 2.5f : 1.05f;
             float height = 0.15f;
-            float y = enemy.kind == 2 ? 1.65f : 0.92f;
+            float y = enemy.kind == 2 ? 1.74f : enemy.kind==4 ? 1.38f : 0.94f;
             GameObject back = new GameObject("生命条底色");
             back.transform.SetParent(enemy.node.transform, false);
             back.transform.localPosition = new Vector3(0, y, 0);
@@ -320,6 +336,7 @@ namespace FirstRain
         private void ResolveEnemyAttack(Enemy enemy)
         {
             if (enemy.warning != null) { Destroy(enemy.warning); enemy.warning = null; }
+            enemy.strike=.31f;
             bool wave = enemy.kind == 2 && enemy.phase == 2;
             Vector2 player = world.PlayerTransform.position;
             bool hit = wave
@@ -356,10 +373,11 @@ namespace FirstRain
         {
             if (enemy == null || enemy.hp <= 0) return;
             if (!Tactical && enemy.kind == 2 && enemy.phase == 1) damage = wetTimer > 0f ? damage + 6 : Mathf.Max(1, damage - 4);
+            enemy.recoil=.22f;
             enemy.hp = Mathf.Max(0, enemy.hp - damage);
             enemy.renderer.color = new Color(1f, 0.71f, 0.67f);
             UpdateHealthBar(enemy);
-            SpawnEffect(enemy.node.transform.position + Vector3.up * 0.35f, hitSprite, Vector2.one * 0.8f, 0.18f);
+            if(!Tactical) SpawnEffect(enemy.node.transform.position + Vector3.up * 0.35f, hitSprite, Vector2.one * 0.8f, 0.18f);
             if (enemy.kind == 2 && enemy.phase == 1 && enemy.hp <= enemy.maxHp / 2 && enemy.hp > 0)
             {
                 enemy.phase = 2;
@@ -408,6 +426,7 @@ namespace FirstRain
         {
             if (world == null || world.CurrentArea == 0 || attackCooldown > 0f) return;
             attackCooldown = 0.43f;
+            world.PlayTool(6);
             Vector2 player = world.PlayerTransform.position;
             Vector2 facing = world.Facing.sqrMagnitude > 0.01f ? world.Facing.normalized : Vector2.down;
             Enemy target = null;
@@ -469,11 +488,10 @@ namespace FirstRain
                 if (exists) continue;
                 GameObject node = new GameObject(WorldCatalog.PetNames[id] + " 协战");
                 node.transform.position = world.PlayerTransform.position + new Vector3(-1f + (id % 3), -1f, 0);
-                SpriteRenderer renderer = node.AddComponent<SpriteRenderer>();
-                string[] names = { "pet_dew", "pet_sprout", "pet_ember", "pet_turtle" };
-                renderer.sprite = id==3 ? RiverGuardian.SpriteFor(false) : LoadWorldSprite(names[id], new Color(0.46f, 0.74f, 0.53f));
-                renderer.sortingOrder = 31;
-                allies.Add(new Ally { id = id, node = node, cooldown = 0.6f + id * 0.15f });
+                var renderer=CreatureBody(node,WorldCreatures.Pet(id),31);
+                renderer.flipX=id==3;
+                if(id==3)node.transform.localScale=Vector3.one*.52f;
+                allies.Add(new Ally { body=renderer,last=node.transform.position,id = id, node = node, cooldown = 0.6f + id * 0.15f });
             }
         }
 
@@ -481,15 +499,17 @@ namespace FirstRain
         {
             if (ally.node == null || world.PlayerTransform == null) return;
             Vector2 player = world.PlayerTransform.position;
-            Vector2 desired = player + new Vector2((index % 3 - 1) * 0.75f, -0.85f - index / 3 * 0.4f);
+            Vector2 desired = player + new Vector2((index % 3 - 1) * 1.48f, index==1?-1.56f:-1.08f);
             Vector2 position = ally.node.transform.position;
             float distance = Vector2.Distance(position, desired);
-            if (distance > 8f) ally.node.transform.position = desired;
-            else if (distance > 0.25f)
+            if (distance > 5f) ally.node.transform.position = world.IsWalkable(desired)?desired:player;
+            else if (distance > 0.045f)
             {
-                Vector2 next = Vector2.MoveTowards(position, desired, dt * 3.2f);
+                Vector2 next = Vector2.SmoothDamp(position,desired,ref ally.velocity,.18f+index*.042f,5.55f,dt);
                 if (world.IsWalkable(next)) ally.node.transform.position = new Vector3(next.x, next.y, 0);
+                else if(Vector2.Distance(position,player)>2.6f) ally.node.transform.position=player;
             }
+            else ally.velocity=Vector2.zero;
             ally.cooldown -= dt;
             if (ally.cooldown > 0f || world.CurrentArea == 0) return;
             Enemy target = null;
@@ -522,6 +542,7 @@ namespace FirstRain
                 if (companion.form == 2) damage += 5;
             }
             if (ally.id == 3) damage += 4;
+            StartStrike(ally,target);
             DamageEnemy(target, damage, false);
             ally.cooldown = ally.id == 3 ? 1.8f : 1.35f;
         }
@@ -534,7 +555,7 @@ namespace FirstRain
             SpriteRenderer renderer = node.AddComponent<SpriteRenderer>();
             renderer.sprite = sprite;
             renderer.sortingOrder = 53;
-            effects.Add(new HitEffect { node = node, remaining = duration });
+            effects.Add(new HitEffect { node = node, remaining = duration,life=duration,scale=node.transform.localScale,sprite=renderer });
         }
     }
 }

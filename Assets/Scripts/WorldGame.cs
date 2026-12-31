@@ -26,6 +26,8 @@ namespace FirstRain
         private SpriteRenderer farmerRenderer;
         private SpriteRenderer nightOverlay;
         private string savePath;
+        internal Vector2 reelMove;
+        internal void FaceDown(){Facing=Vector2.down;}
         private float saveTimer;
         private float inputCooldown;
 
@@ -36,9 +38,10 @@ namespace FirstRain
             if(Screen.fullScreen) Screen.SetResolution(1280,720,FullScreenMode.Windowed);
             #endif
             Application.targetFrameRate = 60;
-            bool verify = Array.IndexOf(Environment.GetCommandLineArgs(), "-firstRainSmoke") >= 0;
+            bool reel=Array.IndexOf(Environment.GetCommandLineArgs(), "-firstRainReel") >= 0;
+            bool verify = reel || Array.IndexOf(Environment.GetCommandLineArgs(), "-firstRainSmoke") >= 0;
             savePath = Path.Combine(Application.persistentDataPath, "first_rain_world.json");
-            if(verify) { Application.runInBackground=true; savePath = Path.Combine(Application.temporaryCachePath,"FirstRainTest-"+Guid.NewGuid().ToString("N")+".json"); NewGame(); gameObject.AddComponent<WorldSmoke>(); }
+            if(verify) { Application.runInBackground=true; savePath = Path.Combine(Application.temporaryCachePath,"FirstRainTest-"+Guid.NewGuid().ToString("N")+".json"); NewGame(); if(reel) gameObject.AddComponent<WorldReel>(); else gameObject.AddComponent<WorldSmoke>(); }
             else Load();
             PrepareExpedition();
             SetupScene();
@@ -54,18 +57,17 @@ namespace FirstRain
         private void Update()
         {
             if (State == null || PlayerTransform == null) return;
+            TickAmbience();
+            TickScenery();
+            TickTools();
             UpdateCare();
             float x = (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1 : 0) - (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1 : 0);
             float y = (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow) ? 1 : 0) - (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow) ? 1 : 0);
+            if(reelMove.sqrMagnitude>0){x=reelMove.x;y=reelMove.y;}
             Vector2 direction = InputBlocked ? Vector2.zero : new Vector2(x, y).normalized;
             if (direction.sqrMagnitude > 0.01f)
             {
                 Facing = Mathf.Abs(direction.x) > Mathf.Abs(direction.y) ? new Vector2(Mathf.Sign(direction.x), 0) : new Vector2(0, Mathf.Sign(direction.y));
-                if (farmerRenderer != null)
-                {
-                    string face = Facing.y > 0 ? "up" : Facing.y < 0 ? "down" : Facing.x > 0 ? "right" : "left";
-                    farmerRenderer.sprite = Art("hero_" + face + "_" + ((int)(Time.time * 5f) % 2), "#d6b678");
-                }
                 Vector2 now = PlayerTransform.position;
                 Vector2 nextX = now + new Vector2(direction.x * 3.4f * Time.deltaTime, 0);
                 if (IsWalkable(nextX)) now.x = nextX.x;
@@ -92,6 +94,7 @@ namespace FirstRain
             State.playerX = PlayerTransform.position.x;
             State.playerY = PlayerTransform.position.y;
             UpdateCamera();
+            WorldFarmerArt.Pose(farmerRenderer,Facing,direction.sqrMagnitude>.01f);
             UpdateNight();
             saveTimer += Time.deltaTime;
             if (saveTimer > 20f) { saveTimer = 0; Save(); }
@@ -114,8 +117,8 @@ namespace FirstRain
             PlayerTransform = player.transform;
             PlayerTransform.position = new Vector3(State.playerX, State.playerY, -0.2f);
             farmerRenderer = player.AddComponent<SpriteRenderer>();
-            farmerRenderer.sprite = Art("hero_down_0", "#d6b678");
             farmerRenderer.sortingOrder = 20;
+            WorldFarmerArt.Pose(farmerRenderer,Facing,false);
             var foot=new GameObject("Shadow");
             foot.transform.SetParent(PlayerTransform,false);
             foot.transform.localPosition=new Vector3(0,-.59f,0);
@@ -188,9 +191,9 @@ namespace FirstRain
         {
             int x = Mathf.RoundToInt(position.x), y = Mathf.RoundToInt(position.y);
             if (State.area == 0) return x > 0 && x < FarmW - 1 && y > 0 && y < FarmH - 1 && !Water(x,y) &&
-                !(x>=14 && x<=18 && y>=11 && y<=14) && !(x>=7 && x<=9 && y==13);
+                !(x>=12 && x<=17 && y>=11 && y<=14) && !(x>=7 && x<=9 && y==13);
             if (x <= 0 || x >= WildW - 1 || y <= 0 || y >= WildH - 1) return false;
-            if (State.area == 1) return !Water(x,y) || (y>=10 && y<=12);
+            if (State.area == 1) return !(x>=24 && x<=27 && y>=13 && y<=15) && (!Water(x,y) || (y>=10 && y<=12));
             return State.caveTiles[y * WildW + x] == 1;
         }
 
@@ -218,14 +221,14 @@ namespace FirstRain
         public bool TryTill()
         {
             if (!FarmTarget(out WorldPlot p, out int index) || p.tilled) { Say("在木栅栏之间的草地上开垦。", false); return false; }
-            p.tilled = true; Say("开垦了一块田。", true); RefreshPlot(index); return true;
+            PlayTool(0); p.tilled = true; Say("开垦了一块田。", true); RefreshPlot(index); return true;
         }
 
         public bool TryPlant()
         {
             if (!FarmTarget(out WorldPlot p, out int index) || !p.tilled || p.crop >= 0) { Say("面向空田地播种。", false); return false; }
             if (SelectedSeed < 0 || SelectedSeed >= 8 || State.seeds[SelectedSeed] <= 0) { Say("这种种子不足。", false); return false; }
-            p.crop = SelectedSeed; p.growth = 0; p.water = State.weather == 1 ? 1 : 0; p.care = 0;
+            PlayTool(1); p.crop = SelectedSeed; p.growth = 0; p.water = State.weather == 1 ? 1 : 0; p.care = 0;
             p.fertilized = p.weeds = p.pruned = p.hasHarvested = false;
             State.seeds[SelectedSeed]--; Say("种下" + WorldCatalog.CropNames[SelectedSeed] + "。", true); RefreshPlot(index); return true;
         }
@@ -233,12 +236,13 @@ namespace FirstRain
         public bool TryWater()
         {
             if (!FarmTarget(out WorldPlot p, out int index) || p.crop < 0 || p.water >= 2) { Say("面向需要浇水的作物。", false); return false; }
-            p.water++; Say(p.water==2?"土壤湿润，明天仍有余水，收获品质提高。":"浇水完成。再浇一次可蓄水养根。", true); RefreshPlot(index); return true;
+            PlayTool(2); p.water++; Say(p.water==2?"土壤湿润，明天仍有余水，收获品质提高。":"浇水完成。再浇一次可蓄水养根。", true); RefreshPlot(index); return true;
         }
 
         public bool TryHarvest()
         {
             if (!FarmTarget(out WorldPlot p, out int index) || p.crop < 0 || p.growth < WorldCatalog.GrowDays[p.crop]) { Say("作物还未成熟。", false); return false; }
+            PlayTool(5);
             int id = p.crop;
             int amount = WorldCatalog.Yield[id];
             if (p.care >= 3 && Roll(100) < 35) amount++;
@@ -271,7 +275,7 @@ namespace FirstRain
             State.caveTiles[index] = 1;
             State.stone += 1 + extra;
             if (Roll(100) < 12) { State.seeds[4]++; State.unlocked[4] = true; }
-            if(extra>0) OreReward(t.x,t.y); else Say("挖开岩壁，得到石头" + (1 + extra) + "。", true); BuildMap(); return true;
+            if(extra>0) OreReward(t.x,t.y); else Say("挖开岩壁，得到石头" + (1 + extra) + "。", true); BuildMap(); PlayTool(3); return true;
         }
 
         public void UseSelectedTool()

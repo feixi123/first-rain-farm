@@ -4,86 +4,76 @@ namespace FirstRain
 {
     public partial class WorldGame
     {
-        private const string MineArt = "Mine/";
-
         private bool MineOpen(int x, int y)
         {
-            return x >= 0 && x < WildW && y >= 0 && y < WildH &&
-                   State.caveTiles[y * WildW + x] == 1;
+            return x>=0 && x<WildW && y>=0 && y<WildH && State.caveTiles[y*WildW+x]==1;
         }
-
-        // Called once per cave cell from BuildMap. One floor layer, then wall / ore / detail.
-        void DrawMineTile(int x, int y, int kind)
+        internal Sprite Depth(int index)
         {
-            int pattern = Pattern(x, y) + State.caveFloor * 37;
-            bool open = kind == 1;
-            string floor;
-            if (State.caveFloor == 1)
-                floor = pattern % 17 == 0 ? "floor_moss" : pattern % 7 == 0 ? "floor_cracked" :
-                        pattern % 3 == 0 ? "floor_stone_b" : "floor_stone_a";
-            else if (State.caveFloor == 2)
-                floor = pattern % 11 == 0 ? "floor_gravel" : pattern % 6 == 0 ? "floor_cracked" :
-                        pattern % 3 == 0 ? "floor_stone_a" : "floor_stone_dark";
-            else
-                floor = pattern % 13 == 0 ? "floor_rune" : pattern % 5 == 0 ? "floor_cracked" :
-                        pattern % 4 == 0 ? "floor_grate" : "floor_stone_dark";
-            var ground = Place(MineArt + floor, x, y, 0);
-            if (State.caveFloor == 1) ground.color = new Color(.95f, 1f, .88f);
-            else if (State.caveFloor == 2) ground.color = new Color(.84f, .89f, 1f);
-            else ground.color = new Color(.85f, .76f, .9f);
-
-            if (!open)
+            string key="depth"+index;
+            if(sprites.TryGetValue(key,out var sprite))return sprite;
+            var atlas=Resources.Load<Texture2D>("WorldArt/Battle/depths");
+            int size=atlas.width/4;
+            var region=new Rect(size*(index%4),index<4?atlas.height/2:0,size,atlas.height/2);
+            return sprites[key]=Sprite.Create(atlas,region,new Vector2(.5f,.5f),size,0,SpriteMeshType.FullRect);
+        }
+        SpriteRenderer Stone(int index,float x,float y,float width,int order)
+        {
+            Depth(index);
+            return Place("depth"+index,x,y,order,width);
+        }
+        internal Sprite CavernFloor(int floor)
+        {
+            string name="cavern"+floor;
+            if(sprites.TryGetValue(name,out var cached))return cached;
+            const int scale=16,w=WildW*scale,h=WildH*scale;
+            var tex=new Texture2D(w,h,TextureFormat.RGBA32,false){filterMode=FilterMode.Point};
+            Color32[] px=new Color32[w*h];
+            Color tint=floor==1?new Color(.83f,1,.91f):floor==2?new Color(.77f,.86f,1):new Color(1,.81f,1);
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                int d=Grain(x,y),gravel=Grain(x/3,y/2);
+                float k=Mathf.PerlinNoise(x*.05f,y*.05f)+Mathf.PerlinNoise(x*.2f,y*.19f)*.26f;
+                int hex=k<.44f?0x4d465e:k<.58f?0x5b546d:k<.75f?0x645d76:0x706881;
+                if(d%27==0)hex=0x837a91;
+                if(gravel%43==0)hex=y%2==0?0x49415b:0x8e879e;
+                Color c=Tone(hex);
+                px[y*w+x]=c*tint;
+            }
+            tex.SetPixels32(px);tex.Apply(false,true);
+            return sprites[name]=Sprite.Create(tex,new Rect(0,0,w,h),new Vector2(.5f,.5f),scale,0,SpriteMeshType.FullRect);
+        }
+        void DrawMineTile(int x,int y,int kind)
+        {
+            int floor=State.caveFloor;
+            if(x==0&&y==0){
+                CavernFloor(floor);
+                Place("cavern"+floor,(WildW-1)*.5f,(WildH-1)*.5f,0);
+            }
+            int n=Pattern(x,y)+floor*37;
+            if(kind!=1)
             {
-                bool edge = MineOpen(x, y - 1) || MineOpen(x - 1, y) || MineOpen(x + 1, y);
-                var wall = Place(MineArt + (edge ? "wall_edge" : "wall_solid"), x, y, 2);
-                wall.color = State.caveFloor == 1 ? new Color(.89f, .96f, .82f) :
-                             State.caveFloor == 2 ? new Color(.73f, .82f, .96f) :
-                             new Color(.77f, .7f, .84f);
-                if (kind == 2)
-                {
-                    string ore = State.caveFloor == 1 ? (pattern % 3 == 0 ? "ore_copper" : "ore_silver") :
-                                 State.caveFloor == 2 ? (pattern % 4 == 0 ? "ore_copper" : "ore_crystal") :
-                                 (pattern % 5 == 0 ? "ore_silver" : "ore_crystal");
-                    Place(ore, x, y + .04f, 5);
+                bool edge=MineOpen(x,y-1)||MineOpen(x-1,y)||MineOpen(x+1,y)||MineOpen(x,y+1);
+                var wall=Stone(n%4,x+(n%7-3)*.029f,y+.04f,1.33f+.037f*(n%6),2);
+                var tint=floor==1?new Color(.9f,.87f,.85f):floor==2?new Color(.69f,.80f,1):new Color(.82f,.62f,1);
+                wall.color=tint*(edge?1:.61f+.047f*(n%4));var c=wall.color;c.a=1;wall.color=c;
+                if(kind==2){
+                    int type=floor==1?(n%3==0?5:4):floor==2?(n%4==0?5:3):n%5==0?4:3;
+                    Prop(type,x,y+.08f,1.04f,5);
                 }
-                else if (edge && pattern % 23 == 0)
-                    Place(MineArt + "cobweb_ne", x, y + .02f, 5);
                 return;
             }
-
-            // Sparse floor detail makes the route readable instead of covering every tile.
-            if (x > 3 && x < WildW - 2 && y > 2 && y < WildH - 2)
-            {
-                if (pattern % 47 == 0) Place(MineArt + "rubble", x, y, 3);
-                else if (State.caveFloor == 1 && pattern % 59 == 0) Place(MineArt + "mushroom", x, y, 3);
-                else if (State.caveFloor == 2 && pattern % 73 == 0) Place(MineArt + "bones", x, y, 3);
-                else if (State.caveFloor == 3 && pattern % 61 == 0) Place(MineArt + "skull_pile", x, y, 3);
-            }
+            if(x>2&&x<WildW-2&&y>2&&y<WildH-2 && n%17==0)
+                Stone(7,x+.24f,y-.16f,.59f,4);
         }
-
-        // The same entrance and exit coordinates are used on every mine floor.
         void DrawMineScenery()
         {
-            Place(MineArt + "stairs_up", 2, 11, 8);
-            if (State.caveFloor < 3) Place(MineArt + "stairs_down", 25, 15, 8);
-            else Place(MineArt + "altar", 25, 15, 8);
-
-            // Warm lamps at decision points; outer reaches keep the cavern mood.
-            foreach (Vector2 p in new[] { new Vector2(3, 13), new Vector2(11, 12),
-                     new Vector2(18, 12), new Vector2(24, 16) })
-            {
-                if (MineOpen((int)p.x, (int)p.y))
-                {
-                    Place(MineArt + "torch_stand", p.x, p.y, 9);
-                    var glow = Place(MineArt + "torch_stand", p.x, p.y, 1, 1.45f);
-                    glow.color = new Color(1f, .66f, .32f, .13f);
-                }
-            }
-            if (MineOpen(4, 13)) Place(MineArt + "crate", 4, 13, 5);
-            if (MineOpen(5, 9)) Place(MineArt + "barrel", 5, 9, 5);
-            if (MineOpen(14, 10)) Place(MineArt + "pillar", 14, 10, 5);
-            if (State.caveFloor > 1 && MineOpen(16, 9)) Place(MineArt + "crystal", 16, 9, 6);
-            if (State.caveFloor == 3 && MineOpen(22, 14)) Place(MineArt + "statue", 22, 14, 5);
+            Shadow(2,10.33f,1.07f);Stone(5,2,11.45f,2.6f,8);
+            Shadow(25,14.29f,1.27f);Stone(State.caveFloor<3?5:6,25,15.45f,2.86f,8);
+            foreach(var p in new[]{new Vector2(3,13),new Vector2(11,12),new Vector2(18,12),new Vector2(24,16)})
+                if(MineOpen((int)p.x,(int)p.y))Stone(4,p.x,p.y,1.32f,9);
+            Stone(7,4,13,.87f,7);Stone(7,13,9,.83f,5);Stone(7,27,14,.88f,6);
+            if(State.caveFloor>1)Prop(3,16,9,1.32f,6);
+            if(State.caveFloor==3)Prop(3,22,14,1.45f,6);
         }
     }
 }

@@ -14,28 +14,12 @@ namespace FirstRain
             foreach(var e in enemies) if(e.node!=null && Vector2.Distance(world.PlayerTransform.position,e.node.transform.position)<5f) return true;
             return false;
         }}
-        static readonly string[] monsterKeys={"chomper","spider","","bat","dragon"};
-        static readonly string[] monsterNames={"枯叶花","岩穴蛛","旱壳龟","夜翼蝠","晶翼龙"};
-        static readonly string[] partnerKeys={"blue_slime","mushroom","ember_slime"};
-        Sprite EnemyFrame(int kind) => kind==2?RiverGuardian.SpriteFor(true):world.WorldSprite("Battle/"+monsterKeys[kind]+"_idle"+(1+(int)(Time.time*4)%3));
+        static readonly string[] monsterNames={"枯叶花","紫晶蛛","旱壳龟","夜翼蝠","晶翼龙"};
         void TickEffects()
         {
             shieldTime=Mathf.Max(0,shieldTime-Time.deltaTime);
             skillTime=Mathf.Max(0,skillTime-Time.deltaTime);
             valveTime=Mathf.Max(0,valveTime-Time.deltaTime);
-            foreach(var e in enemies)
-            {
-                e.renderer.sprite=EnemyFrame(e.kind);
-                if(e.kind==2 && e.phase==2 && e.windup<=0) e.renderer.color=new Color(.65f,.9f,1);
-            }
-            foreach(var a in allies) if(a.id<3)
-            {
-                var sr=a.node.GetComponent<SpriteRenderer>();
-                sr.sprite=world.WorldSprite("Battle/"+partnerKeys[a.id]+"_idle"+(1+(int)(Time.time*4+a.id)%3));
-                var p=world.State.pets[a.id];
-                sr.color=p.form==1?new Color(.82f,1,.87f):p.form==2?new Color(1,.83f,1):Color.white;
-                sr.transform.localScale=Vector3.one*(p.form==0?1:1.17f);
-            }
         }
         public void RiverAmbush()
         {
@@ -53,6 +37,7 @@ namespace FirstRain
                 SpawnEffect(a.node.transform.position,world.WorldSprite(a.id==1?"bush_small":a.id==2?"Battle/campfire":"Battle/watering_drop"),Vector2.one,.55f);
                 foreach(var e in enemies.ToArray()) if(Vector2.Distance(world.PlayerTransform.position,e.node.transform.position)<5f)
                 {
+                    StartStrike(a,e);
                     if(a.id==1) e.slow=3;
                     if(a.id==2) e.burn=4;
                     DamageEnemy(e,7+world.State.pets[a.id].level*2,false);
@@ -112,6 +97,7 @@ namespace FirstRain
                 battle.team.Add(new CombatPet{id=i,row=battle.team.Count,hp=hp,maxHp=hp});
             }
             if(battle.team.Count==0){world.Say("按 P 编入伙伴后再指挥战斗。");return false;}
+            duelMotion=default;
             duel=battle;opponent=target;chosen=0;lane=0;
             if(wetTimer>0) for(int i=0;i<3;i++) TerrainAt(i,1,2);
             world.InputBlocked=true;
@@ -131,9 +117,10 @@ namespace FirstRain
             var p=duel.team[chosen];
             if(action==3){
                 if(p.moved || p.hp<=0){world.Say("本回合不能再次换路。");return;}
-                p.row=lane;p.moved=true;world.Say("已移到"+routes[lane]);return;
+                PlayDuelAction(3);p.row=lane;p.moved=true;world.Say("已移到"+routes[lane]);return;
             }
             if(!CanAct())return;
+            PlayDuelAction(action);
             p.acted=true;
             if(action==2){p.guarding=true;world.Say("本回合防御，受到的伤害减半。");return;}
             var partner=world.State.pets[p.id];
@@ -151,7 +138,7 @@ namespace FirstRain
             if(duel.boss && duel.phase==1 && duel.terrain[lane]!=1)power-=4;
             int last=opponent.phase;
             DamageEnemy(opponent,power,false);
-            if(opponent.hp==0){EndDuel(true);return;}
+            if(opponent.hp==0){FinishAfterMotion(true);return;}
             duel.enemyHp=opponent.hp;duel.phase=opponent.phase;
             if(last!=duel.phase){for(int i=0;i<3;i++)TerrainAt(i,1,3);world.Say("急流涌出！回合结束时全队向下移动一路。");}
             else world.Say(WorldCatalog.PetNames[p.id]+"造成 "+power+" 点伤害。");
@@ -159,6 +146,7 @@ namespace FirstRain
         public void NextRound()
         {
             if(!Tactical)return;
+            PlayDuelEnemy();
             int row=duel.intentRow;
             bool alive=false;
             foreach(var p in duel.team)
@@ -174,11 +162,11 @@ namespace FirstRain
                 if(duel.phase==2 && p.hp>0)p.row=(p.row+1)%3;
                 p.moved=p.acted=p.guarding=p.strongGuard=false;
             }
-            if(!alive){EndDuel(false);return;}
+            if(!alive){FinishAfterMotion(false);return;}
             for(int i=0;i<3;i++)
             {
                 if(duel.terrain[i]==3) DamageEnemy(opponent,3,false);
-                if(opponent.hp==0){EndDuel(true);return;}
+                if(opponent.hp==0){FinishAfterMotion(true);return;}
                 if(duel.terrainTurns[i]>0 && --duel.terrainTurns[i]==0)duel.terrain[i]=0;
             }
             duel.enemyHp=opponent.hp;duel.phase=opponent.phase;
@@ -186,8 +174,16 @@ namespace FirstRain
             chosen=duel.team.FindIndex(p=>p.hp>0);lane=duel.team[chosen].row;
             world.Say("敌方刚攻击"+routes[row]+"，下一次瞄准"+routes[duel.intentRow]+"。"+(duel.phase==2?"急流推动了全队。":""));
         }
+        int pendingResult;
+        void FinishAfterMotion(bool victory)
+        {
+            duel.enemyHp=opponent.hp;
+            if(skipFinish){EndDuel(victory);return;}
+            pendingResult=victory?1:-1;
+        }
         void EndDuel(bool victory)
         {
+            pendingResult=0;
             world.InputBlocked=false;duel=null;opponent=null;
             if(!victory){world.PlayerTransform.position=new Vector3(2,11,0);RebuildArea();world.Say("已撤回入口，保留材料与经验。");}
             hurtCooldown=1.2f;world.Save();

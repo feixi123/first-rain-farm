@@ -43,16 +43,11 @@ namespace FirstRain
             GUI.color = before;
         }
 
-        private void DuelSprite(Sprite sprite, Rect rect)
+        private void DuelSprite(Sprite sprite, Rect rect, Color tint, bool flip=false)
         {
-            if (sprite == null || sprite.texture == null) return;
             Color before = GUI.color;
-            GUI.color = Color.white;
-            GUI.DrawTextureWithTexCoords(rect, sprite.texture,
-                new Rect(sprite.textureRect.x / sprite.texture.width,
-                    sprite.textureRect.y / sprite.texture.height,
-                    sprite.textureRect.width / sprite.texture.width,
-                    sprite.textureRect.height / sprite.texture.height), true);
+            GUI.color = tint;
+            WorldCreatures.Draw(sprite,rect,flip);
             GUI.color = before;
         }
 
@@ -66,7 +61,7 @@ namespace FirstRain
         }
 
         // bounds is normally (140,115,1000,350) under a caller-owned 1280x720 GUI.matrix.
-        void DrawDuelStage(Rect bounds, CombatData duel, Sprite enemySprite, int selected, int lane)
+        void DrawDuelStage(Rect bounds, CombatData duel, int selected, int lane)
         {
             if (duel == null) return;
             bool mine = world != null && world.CurrentArea == 2;
@@ -75,6 +70,7 @@ namespace FirstRain
             DuelFill(new Rect(bounds.x + 4, bounds.y + 4, bounds.width - 8, bounds.height - 8),
                 mine ? new Color(.16f, .22f, .28f) : new Color(.25f, .37f, .29f));
             float laneHeight = (bounds.height - 20) / 3f;
+            float motionT = DuelMotionProgress();
             float left = bounds.x + 13;
             float right = bounds.xMax - 13;
             for (int row = 0; row < 3; row++)
@@ -82,48 +78,7 @@ namespace FirstRain
                 float top = bounds.y + 9 + row * laneHeight;
                 Rect strip = new Rect(left, top, right - left, laneHeight - 4);
                 DuelFill(strip, mine ? new Color(.29f, .35f, .38f) : new Color(.43f, .57f, .37f));
-                // An alternating mix of actual terrain art keeps the three lanes linked to the world.
-                Color stone = world.State.caveFloor==3 ? new Color(.88f,.73f,1f) :
-                    world.State.caveFloor==2 ? new Color(.72f,.81f,1f) : new Color(.89f,.96f,.95f);
-                const int cell=35;
-                for(int j=0;j<3;j++)for(int col=0;col<28;col++)
-                {
-                    int hash=(col*53+row*97+j*13+col*j*7)%67;
-                    Rect square=new Rect(left+col*cell,top+j*cell,Mathf.Min(cell,right-left-col*cell),cell);
-                    string tile;
-                    if(mine){
-                        tile=hash%9==0?"floor_cracked":hash%5==1?"floor_gravel":"floor_stone_a";
-                        if(col==10 || col==14)tile="floor_rune";
-                        if(col>=11&&col<=13)tile=j==1?"floor_grate":"floor_stone_dark";
-                        DuelSprite("Mine/"+tile,square,stone);
-                    }else{
-                        tile=hash%5==0?"Terrain/grass_3":hash%3==0?"ground_grass_1":"ground_grass_0";
-                        if(col>=11 && col<=13)
-                            tile="Terrain/water_blob_"+(col==11?"031":col==12?"255":"241");
-                        DuelSprite(tile,square,new Color(.89f,.96f,.89f));
-                        if(j==1 && col>=11 && col<=13)
-                            DuelSprite("Terrain/bridge_h_"+(col==11?"l":col==12?"m":"r"),square,Color.white);
-                        if(hash%9==0 && (col<9 || col>15))
-                            DuelSprite(hash%2==0?"Terrain/flower_white":"Terrain/plant_tuft",square,Color.white);
-                    }
-                }
-                void Prop(string key, int x,int y,int size) =>
-                    DuelSprite(key,new Rect(left+x,top+y,size,size),Color.white);
-                if(mine){
-                    Prop(row==1?"Mine/pillar":"Mine/torch_stand",321,2,46);
-                    Prop(row==0?"Mine/crystal":"Mine/mushroom",484,60,42);
-                    Prop(row==1?"Mine/crate":"Mine/rubble",730,2,38);
-                    Prop(row==1?"Mine/torch_stand":"Mine/crystal_gold",917,42,50);
-                    Prop("Mine/bones",28,66,34);
-                }else{
-                    Prop(row==1?"tree_stump":"bush_berry",314,0,54);
-                    Prop("Terrain/flower_yellow",350,17,30);
-                    Prop(row==2?"rock_pair":"bush_flower",478,60,45);
-                    Prop(row==1?"object_rock":"bush_plain",735,1,39);
-                    Prop(row==0?"tree_apple":"tree_dark",900,1,74);
-                    Prop("bush_small",927,63,40);
-                    Prop("Terrain/flower_mix",10,63,40);
-                }
+                world.PaintLane(strip,row);
                 DuelFill(new Rect(left, top + laneHeight - 11, strip.width, 4),
                     mine ? new Color(.07f, .13f, .18f, .55f) : new Color(.13f, .27f, .22f, .4f));
                 if (row == lane)
@@ -155,35 +110,45 @@ namespace FirstRain
                 int row = Mathf.Clamp(pet.row, 0, 2);
                 int slot = atLane[row]++;
                 float top = bounds.y + 9 + row * laneHeight;
-                float x = left + 82 + slot * 112;
+                float x = left + 97 + slot * 112;
                 float y = top + 19;
+                if (motionT >= 0f && !duelMotion.enemy && duelMotion.action == 3 && duelMotion.pet == i)
+                    y = bounds.y + 9 + Mathf.Lerp(duelMotion.fromRow, duelMotion.toRow, motionT) * laneHeight + 19;
+                x += PartnerXOffset(i, motionT);
                 if (i == selected)
                 {
                     DuelFill(new Rect(x - 7, y - 5, 81, 75), new Color(.99f, .82f, .42f, .32f));
                     DuelFill(new Rect(x - 8, y - 5, 81, 3), new Color(.99f, .85f, .47f));
                 }
                 DuelFill(new Rect(x + 8, y + 57, 47, 8), new Color(.06f, .17f, .16f, .45f));
-                if(pet.id==3)DuelSprite(RiverGuardian.SpriteFor(false),new Rect(x,y,66,59));
-                else DuelSprite("Battle/"+partnerKeys[pet.id]+"_idle"+(1+(int)(Time.time*4+pet.id)%3), new Rect(x, y, 64, 64),
-                    pet.hp <= 0 ? new Color(.43f, .46f, .47f, .68f) : Color.white);
+                bool striking=motionT>.11f && motionT<.72f && !duelMotion.enemy && duelMotion.pet==i && duelMotion.action<2;
+                Sprite partner = WorldCreatures.Pet(pet.id,striking);
+                y-=Mathf.Round(Mathf.Sin(Time.time*3+i)*1.8f);
+                Color partnerTint = pet.hp <= 0 ? new Color(.43f, .46f, .47f, .68f) :
+                    motionT >= 0f && duelMotion.enemy && duelMotion.oldTeamHp != null &&
+                    i < duelMotion.oldTeamHp.Length && duelMotion.oldTeamHp[i] > pet.hp &&
+                    (int)(Time.unscaledTime * 14f) % 2 == 0 ? new Color(1f, .62f, .56f) : Color.white;
+                DuelSprite(partner, new Rect(x - 8, y - 11, pet.id == 3 ? 86 : 82, pet.id == 3 ? 86 : 82), partnerTint,pet.id==3);
                 DuelBar(new Rect(x, y + 66, 65, 7), pet.hp, pet.maxHp,
                     pet.hp < pet.maxHp / 3 ? new Color(.94f, .40f, .34f) : new Color(.47f, .79f, .53f));
-                if (pet.acted) DuelFill(new Rect(x + 49, y + 1, 12, 12), new Color(.35f, .48f, .50f));
+                if (pet.acted) DuelFill(new Rect(x + 69, y + 66, 8, 7), new Color(.35f, .48f, .50f));
             }
 
             int enemyRow = duel.boss ? 1 : Mathf.Clamp(duel.intentRow, 0, 2);
             float enemyY = bounds.y + 9 + enemyRow * laneHeight;
-            float enemyX = right - (duel.boss ? 134 : 117);
+            float enemyX = right - (duel.boss ? 147 : 123) + EnemyXOffset(motionT);
             DuelFill(new Rect(enemyX + 6, enemyY + 78, duel.boss ? 86 : 57, 11), new Color(.07f, .12f, .15f, .55f));
-            if (enemySprite != null) DuelSprite(enemySprite,
-                new Rect(enemyX, enemyY + (duel.boss ? 3 : 18), duel.boss ? 96 : 68, duel.boss ? 85 : 68));
-            else DuelSprite(duel.boss ? "boss_drought_turtle" :
-                mine ? "enemy_mine_crawler" : "enemy_dry_mote",
-                new Rect(enemyX, enemyY + (duel.boss ? 3 : 18), duel.boss ? 142 : 103, duel.boss ? 84 : 67), Color.white);
-            DuelBar(new Rect(enemyX - 8, enemyY + 91, duel.boss ? 112 : 84, 9),
+            bool lunging=motionT>.12f && motionT<.72f && duelMotion.enemy;
+            Sprite foe = WorldCreatures.Foe(opponent.kind, duel.phase,lunging);
+            enemyY-=Mathf.Round(Mathf.Sin(Time.time*2.6f)*2);
+            Color foeTint = motionT > .61f && !duelMotion.enemy && duelMotion.oldEnemyHp > duel.enemyHp &&
+                (int)(Time.unscaledTime * 14f) % 2 == 0 ? new Color(1f, .69f, .61f) : Color.white;
+            DuelSprite(foe, new Rect(enemyX, enemyY + (duel.boss ? -7 : 7), duel.boss ? 120 : 92, duel.boss ? 100 : 83), foeTint,lunging && opponent.kind==4);
+            DuelBar(new Rect(enemyX - 7, enemyY + 95, duel.boss ? 133 : 104, 9),
                 duel.enemyHp, duel.enemyMaxHp, new Color(.87f, .43f, .34f));
             if (duel.boss && duel.phase == 2)
                 DuelSprite("effect_splash", new Rect(enemyX + 108, enemyY - 1, 37, 37), Color.white);
+            DrawDuelMotion(bounds, laneHeight, motionT);
             GUI.color = old;
         }
     }

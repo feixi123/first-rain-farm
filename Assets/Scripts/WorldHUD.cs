@@ -19,8 +19,7 @@ namespace FirstRain
         private Texture2D normalButton;
         private Texture2D highlightButton;
         private Texture2D[] toolIcons;
-        private Texture2D[] cropIcons;
-        private Texture2D[] petIcons;
+
         private Texture2D[] windowIcons;
         private float hintTimer;
         private string hint = "";
@@ -39,6 +38,7 @@ namespace FirstRain
         }
 
         internal void PreviewWorkshop(){Toggle(Window.Workshop);}
+        internal void PreviewPets() { Toggle(Window.Pets); }
         public void OpenShop() { Toggle(Window.Shop); }
 
         private void OnDestroy()
@@ -131,14 +131,8 @@ namespace FirstRain
                 LoadIcon("WorldArt/tool_watering_can"), LoadIcon("WorldArt/tool_pickaxe"),
                 LoadIcon("WorldArt/mailbox"), LoadIcon("WorldArt/tool_sickle")
             };
-            string[] cropArt = { "crisp_leaf", "field_bean", "morning_berry", "water_sprout", "rock_root", "marigold", "moss_melon", "river_rice" };
-            cropIcons = new Texture2D[cropArt.Length];
-            for (int i = 0; i < cropArt.Length; i++) cropIcons[i] = LoadIcon("WorldArt/crop_" + cropArt[i] + "_mature");
-            string[] petArt = { "pet_dew", "pet_sprout", "pet_ember", "pet_turtle" };
-            petIcons = new Texture2D[petArt.Length];
-            for (int i = 0; i < petArt.Length; i++) petIcons[i] = LoadIcon("WorldArt/" + petArt[i]);
-            petIcons[3]=RiverGuardian.SpriteFor(false).texture;
-            windowIcons = new[] { LoadIcon("WorldArt/tool_basket"), LoadIcon("WorldArt/pet_dew"), LoadIcon("WorldArt/decor_mailbox"), LoadIcon("WorldArt/stall_blue"), LoadIcon("WorldArt/decor_crate") };
+
+            windowIcons = new[] { LoadIcon("WorldArt/tool_basket"), null, LoadIcon("WorldArt/decor_mailbox"), LoadIcon("WorldArt/stall_blue"), LoadIcon("WorldArt/decor_crate") };
         }
 
         private Texture2D LoadIcon(string path)
@@ -289,7 +283,8 @@ namespace FirstRain
             Frame(new Rect(x, y, w, h), ink);
             string title = window == Window.Bag ? "背包与收成" : window == Window.Pets ? "农场伙伴" : window == Window.Shop ? "种子铺" : window == Window.Workshop ? "简易制作台" : "回响树与任务";
             int iconIndex = (int)window - 1;
-            if (windowIcons != null && iconIndex >= 0 && iconIndex < windowIcons.Length && windowIcons[iconIndex] != null)
+            if (iconIndex == 1) WorldCreatures.Draw(WorldCreatures.Pet(0),new Rect(x+18,y+11,40,40));
+            else if (windowIcons != null && iconIndex >= 0 && iconIndex < windowIcons.Length && windowIcons[iconIndex] != null)
                 GUI.DrawTexture(new Rect(x + 20, y + 15, 35, 35), windowIcons[iconIndex]);
             Text(new Rect(x + 64, y + 14, w - 155, 38), title, heading);
             if (Press(new Rect(x + w - 63, y + 14, 42, 39), "×")) { Toggle(Window.None); return; }
@@ -309,7 +304,7 @@ namespace FirstRain
             {
                 float ry = y + 92 + i * rowH;
                 Fill(new Rect(x + 21, ry, w - 42, rowH - 5), i % 2 == 0 ? deep : wood);
-                if (cropIcons[i] != null) GUI.DrawTexture(new Rect(x + 29, ry + 6, 32, 32), cropIcons[i]);
+                WorldCreatures.Draw(WorldHarvestArt.Mature(i),new Rect(x + 29, ry + 6, 32, 32));
                 int quality = state.qualityCounts != null && state.qualityCounts.Length > i ? state.qualityCounts[i] : 0;
                 string details="";
                 for(int t=1;t<=4;t++) if(state.traitCounts[i*5+t]>0) details+=" "+WorldCatalog.TraitNames[t]+state.traitCounts[i*5+t];
@@ -332,7 +327,7 @@ namespace FirstRain
             {
                 float ry = y + 96 + id * rowH;
                 Fill(new Rect(x + 22, ry, w - 44, rowH - 6), id % 2 == 0 ? deep : wood);
-                if (cropIcons[crops[id]] != null) GUI.DrawTexture(new Rect(x + 30, ry + 11, 37, 37), cropIcons[crops[id]]);
+                WorldCreatures.Draw(WorldHarvestArt.Mature(crops[id]),new Rect(x + 30, ry + 11, 37, 37));
                 Text(new Rect(x + 75, ry + 3, 220, 30), names[id], label);
                 int stored = state.supplies != null && state.supplies.Length > id ? state.supplies[id] : 0;
                 int boosted = state.boostedSupplies != null && state.boostedSupplies.Length > id ? state.boostedSupplies[id] : 0;
@@ -357,7 +352,7 @@ namespace FirstRain
             {
                 float ry = y + 95 + i * rowH;
                 Fill(new Rect(x + 22, ry, w - 44, rowH - 6), i % 2 == 0 ? deep : wood);
-                if (cropIcons[i] != null) GUI.DrawTexture(new Rect(x + 29, ry + 7, 32, 32), cropIcons[i]);
+                WorldCreatures.Draw(WorldHarvestArt.Mature(i),new Rect(x + 29, ry + 7, 32, 32));
                 string name = state.unlocked[i] ? WorldCatalog.CropNames[i] : "尚未发现";
                 Text(new Rect(x + 69, ry + 3, w - 295, rowH - 10), name + "   生长 "+WorldCatalog.GrowDays[i]+" 天   库存 " + state.seeds[i] + "   /   " + WorldCatalog.SeedCost[i] + " 金", small);
                 if (Press(new Rect(x + w - 205, ry + 4, 175, rowH - 14), "购买并选中", false, state.unlocked[i] && state.coins >= WorldCatalog.SeedCost[i]))
@@ -378,7 +373,7 @@ namespace FirstRain
                 WorldPet pet = state.pets[i];
                 float ry = y + 94 + i * rowH;
                 Fill(new Rect(x + 22, ry, w - 44, rowH - 7), i % 2 == 0 ? deep : wood);
-                if (petIcons[i] != null) GUI.DrawTexture(new Rect(x + 31, ry + 8, 43, 43), petIcons[i]);
+                WorldCreatures.Draw(WorldCreatures.Pet(i),new Rect(x+26,ry+4,51,51));
                 string status = pet.owned ? "等级 " + pet.level + "  经验 " + pet.xp + "  亲密 " + pet.bond + "  ·  " + (pet.inTeam ? "出战" : "休息") : "尚未入住";
                 Text(new Rect(x + 82, ry + 5, 410, 30), WorldCatalog.PetNames[i] + "   " + status, label);
                 string personality = pet.owned ? "个性：" + PersonalityName(pet.personality) : VisitHint(i, state);

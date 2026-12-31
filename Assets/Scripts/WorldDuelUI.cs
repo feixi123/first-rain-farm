@@ -18,7 +18,7 @@ namespace FirstRain
             bool hover=r.Contains(Event.current.mousePosition);
             EdgeBox(r,!enabled?new Color(.22f,.19f,.21f):selected?new Color(.21f,.41f,.34f):hover?new Color(.48f,.3f,.19f):new Color(.33f,.21f,.16f),selected||hover&&enabled?amber:rim);
             GUI.Label(r,title,caption);
-            return enabled && GUI.Button(r,"",GUIStyle.none);
+            return pendingResult==0 && enabled && (x==1004 || DuelMotionProgress()<0) && GUI.Button(r,"",GUIStyle.none);
         }
         void OnGUI()
         {
@@ -37,7 +37,7 @@ namespace FirstRain
             GUI.Label(new Rect(565,35,400,38),"敌方瞄准 "+routes[duel.intentRow]+(duel.boss?(duel.phase==2?"   急流 · 回合结束向下推移":"   干裂 · 湿地可破防"):"   换路可躲避"),caption);
             if(Choice(1004,37,130,"撤退  Esc")){ EndDuel(false);return; }
             GUI.Label(new Rect(145,78,990,32),world.Notice,caption);
-            DrawDuelStage(new Rect(140,115,1000,350),duel,EnemyFrame(opponent.kind),chosen,lane);
+            DrawDuelStage(new Rect(140,115,1000,350),duel,chosen,lane);
             for(int i=0;i<3;i++){
                 int y=155+i*110;
                 if(Choice(153,y,76,routes[i],lane==i))lane=i;

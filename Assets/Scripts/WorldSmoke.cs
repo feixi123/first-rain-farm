@@ -16,9 +16,12 @@ namespace FirstRain
     }
     public sealed partial class WorldCombat
     {
+        bool skipFinish;
         internal void CheckRound()
         {
+            skipFinish=true;
             lane=(duel.intentRow+1)%3;Command(3);Command(1);NextRound();
+            skipFinish=false;
         }
     }
     // Uses a unique temporary save and never opens the player's farm.
@@ -26,6 +29,8 @@ namespace FirstRain
     {
         int frame;
         bool phaseTwo;
+        float readyAt;
+        void Start(){ readyAt=Time.realtimeSinceStartup+1.25f; }
         void Require(bool pass,string action)
         {
             if(pass)return;
@@ -40,12 +45,13 @@ namespace FirstRain
             var s=g.State;
             var fight=WorldCombat.Instance;
             void Go(int x,int y){g.PlayerTransform.position=new Vector3(x,y,0);}
-            if (frame == 0 && Time.realtimeSinceStartup < 2.5f) return;
+            if (frame == 0 && Time.realtimeSinceStartup < readyAt) return;
             switch(++frame)
             {
                 case 30:
                     Debug.Log("Smoke display "+Screen.width+"x"+Screen.height+" "+Screen.fullScreenMode+" output "+Application.temporaryCachePath);
                     Require(!Screen.fullScreen,"window");
+                    Require(g.IsWalkable(new Vector2(16,10)) && g.IsWalkable(new Vector2(8,12)),"door and market access");
                     Shot("Farm");break;
                 case 45:
                     g.TryInvitePet(1); Require(s.pets[1].inTeam,"invitation");
@@ -69,6 +75,7 @@ namespace FirstRain
                 case 65:
                     g.GetComponent<WorldHUD>().PreviewWorkshop();
                     g.AcceptQuest();Go(21,9);g.TryInteract();Require(s.area==1,"river");
+                    for(int x=12;x<=25;x++)Require(g.IsWalkable(new Vector2(x,11)),"bridge and mine approach");
                     Go(20,14);g.TryInteract();g.TryInteract();g.Sleep();g.TryInteract();
                     Require(s.riverClues==3,"investigation");
                     Go(26,11);break;

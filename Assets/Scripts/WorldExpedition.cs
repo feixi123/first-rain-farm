@@ -99,9 +99,9 @@ namespace FirstRain
         void UpdateCare()
         {
             if(InputBlocked||State.area!=0)return;
-            if(Input.GetKeyDown(KeyCode.Z))TryFertilize();
-            if(Input.GetKeyDown(KeyCode.X))TryWeed();
-            if(Input.GetKeyDown(KeyCode.C))TryPrune();
+            if(Input.GetKeyDown(KeyCode.Z) && TryFertilize())PlayTool(7);
+            if(Input.GetKeyDown(KeyCode.X) && TryWeed())PlayTool(8);
+            if(Input.GetKeyDown(KeyCode.C) && TryPrune())PlayTool(9);
         }
     }
 }

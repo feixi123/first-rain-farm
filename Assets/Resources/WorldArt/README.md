@@ -27,3 +27,11 @@ Additional decoration can use the artist's names directly: `tree_apple`, `tree_p
 ## v0.2.0
 
 The Mine folder uses selected Dungeon Crypt Tileset tiles and props by cookomn. The Battle folder uses Pixel Monster Bestiary animation frames and Cozy Village / Cozy Farm props by the same artist. See the license files listed above. RiverGuardian draws the original turtle in code. The three-lane board reuses the same terrain, bridge, character and dungeon artwork used in the overworld.
+
+## v0.2.1
+
+The original project concept art supplied by the user was used as visual reference for two new transparent character atlases made with OpenAI image generation. `Battle/creatures.png` contains the regular poses and the water phase of the guardian. `Battle/strikes.png` contains the action poses. These atlases replace the earlier creature placeholders in active gameplay and are separate from the third-party packs. Sprite rectangles and scaling are in WorldCreatures.cs. In-game animation and effects are implemented in Unity C#.
+
+## v0.2.2
+
+New work made with OpenAI image generation using the project concept art as reference includes Battle/landmarks.png, details.png, foliage.png, farmer.png, harvest.png, depths.png and stride.png. The player is animated from a directional walking sheet. Meadow, soil, river and path contours are drawn in WorldGrove.cs. These additions are independent of the original licensed packs.
