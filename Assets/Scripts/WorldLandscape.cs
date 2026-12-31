@@ -52,12 +52,15 @@ namespace FirstRain
             return Terrain+(water?"water_blob_":"dirt_blob_")+mask.ToString("000");
         }
 
+        readonly SpriteRenderer[] weeds = new SpriteRenderer[FarmW*FarmH];
         void RefreshPlot(int i)
         {
             int x=i%FarmW, y=i/FarmW;
             var p=State.plots[i];
             if (soil[i] == null) soil[i] = Place("field_tilled",x,y,2);
             soil[i].sprite=Art(p.water>0?"field_wet":"field_tilled","#996342");
+            if(p.weeds && weeds[i]==null)weeds[i]=Place("bush_small",x+.25f,y-.19f,8,.57f);
+            if(weeds[i]!=null)weeds[i].enabled=p.weeds;
             if (p.crop < 0) { if( seedlings[i]!=null ) seedlings[i].enabled=false; return; }
             string name="crop_"+crops[p.crop]+(p.growth>=WorldCatalog.GrowDays[p.crop]?"_mature":"_young");
             if( seedlings[i]==null ) seedlings[i]=Place(name,x,y+.09f,6);
@@ -70,6 +73,7 @@ namespace FirstRain
         {
             if (mapRoot != null) { mapRoot.SetActive(false); Destroy(mapRoot); }
             mapRoot = new GameObject("Area " + State.area);
+            System.Array.Clear(weeds,0,weeds.Length);
             System.Array.Clear(soil,0,soil.Length);
             System.Array.Clear(seedlings,0,seedlings.Length);
             int width = State.area == 0 ? FarmW : WildW;
@@ -80,9 +84,7 @@ namespace FirstRain
                 if(State.area==2)
                 {
                     int kind=State.caveTiles[y*WildW+x];
-                    var rock=Place(kind==1?"mine_floor":"mine_wall",x,y,0);
-                    if(kind!=1) rock.color=Color.Lerp(new Color(.65f,.73f,.84f),Color.white,(r%9)/10f);
-                    if(kind==2) Place(r%3==0?"ore_crystal":r%3==1?"ore_silver":"ore_copper",x,y);
+                    DrawMineTile(x,y,kind);
                     continue;
                 }
                 bool wet=Water(x,y), path=PathTile(x,y);
@@ -100,7 +102,7 @@ namespace FirstRain
                 {
                     if(x%2==0) Tree(x,height-1);
                     if(x%3!=1) Place(x%2==0?"bush_plain":"bush_berry",x,0,5);
-                    if(x%3==0) Tree(x,-.1f);
+                    if(x%3==0 && (State.area!=0||x<3||x>16)) Tree(x,-.1f);
                 }
                 for(int y=1;y<height-1;y+=2)
                 {
@@ -108,14 +110,21 @@ namespace FirstRain
                     if(State.area==1 || Mathf.Abs(y-9)>2) Tree(width-1.3f,y);
                 }
             }
-            if(State.area==0) FarmScenery();
-            if(State.area==1) RiverScenery();
-            if(State.area==2) {
-                Place("lamp_post",1,12); Place("mine_stairs_up",2,11);
-                Place("mine_crate",2,14); Place("mine_mushroom",4,14); Place("mine_rubble",3,8);
-                Place("mine_cobweb_ne",7,14); Place("mine_bones",14,9); Place("mine_mushroom",13,13);
-                Place("lamp_post",12,12); Place("mine_pillar",17,13); Place("mine_rubble",16,8);
+            if(State.area==0) {
+                for(int x=0;x<FarmW;x++)for(int y=-4;y<0;y++){
+                    Place((x+y)%3==0?"ground_grass_1":"ground_grass_0",x,y,0);
+                    if(y==-2 && x%2==0) Tree(x,y);
+                }
+                FarmScenery();
+                for(int i=0;i<4;i++){
+                    var pet=State.pets[i];
+                    if(!pet.owned || pet.inTeam)continue;
+                    var sr=Place(i==0?"pet_dew":i==1?"pet_sprout":"pet_ember",pet.workX>=0?pet.workX+.38f:13+i,pet.workY>=0?pet.workY+.36f:8,16,.8f);
+                    if(i==3) sr.sprite=RiverGuardian.SpriteFor(false);
+                }
             }
+            if(State.area==1) RiverScenery();
+            if(State.area==2) DrawMineScenery();
             cursor=Place("effect_attack_warning",0,0,19);
             cursor.color=new Color(1f,1f,.85f,.95f);
             UpdateCamera(true);
@@ -170,11 +179,15 @@ namespace FirstRain
             for(int x=8;x<=11;x++) Place(Terrain+"fence_"+(x==8?"02":x==11?"08":"10"),x,10);
             for(int x=17;x<=21;x++) Place(Terrain+"fence_10",x,4);
             for(int x=2;x<=12;x+=2) Tree(x,14+(x%3));
-            Tree(3,11); Tree(5,11); Tree(20,13); Tree(21.5f,12); Tree(4,3); Tree(2,4);
-            Tree(19,2); Tree(15,2); Tree(17,2.4f);
+            Tree(3,11); Tree(5,11); Tree(20,13); Tree(21.5f,12);  Tree(2,4);
+            Tree(19,2); Tree(18,2.4f);
+            Place("Battle/tree_autumn",4,11.7f,10,1.4f);
+            Place("Battle/notice_board",4,10.7f,11,.86f);
+            for(int x=3;x<=16;x++) if(x!=6 && x!=12)Place(Terrain+"fence_10",x,3,4);
+            if(State.riverRestored)for(int x=7;x<=11;x++)Place(Terrain+"water_blob_"+(x==7?"004":x==11?"064":"068"),x,5,1);
             if(!State.pond){Tree(18,6); Tree(20,5.6f); Place("bush_flower",17,5);}
             Place("bush_flower",4.6f,9.6f); Place("bush_berry",5,4); Place("rock_pair",4,5);
-            Place("bush_flower",11,12); Place("bush_plain",19,12); Place("bush_berry",9,3);
+            Place("bush_flower",11,12); Place("bush_plain",19,12);
             if(State.visitReady[0]) Place("pet_dew",16,6,15);
             if(State.visitReady[1]) Place("pet_sprout",6,8,15);
             if(State.visitReady[2]) Place("pet_ember",11,11,15);
@@ -188,6 +201,8 @@ namespace FirstRain
                 Tree(i,17+i%3); Tree(i,3+i%4);
                 Place(i%4==0?"bush_berry":"bush_flower",i+.4f,6+i%3);
             }
+            for(int site=0;site<3;site++)if(!State.gathered[site])Place("Battle/chest",sites[site].x,sites[site].y,8);
+            Place("barrel_water",23,12,9);
             Place("sign_arrow",3,12); Place("lamp_post",14,12.6f); Place("lamp_post",18,12.6f);
             Place("tree_stump",9,13); Place("object_rock",10,9); Place("rock_pair",13,14);
             Place("rock_pair",18,8); Place("decor_scarecrow",21,15);

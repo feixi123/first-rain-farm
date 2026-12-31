@@ -1,6 +1,6 @@
 # WorldArt: licensed pixel art selection
 
-These images replace the temporary WorldArt sprites. The selected art uses one 16px visual system by cookomn and the Endesga 32 palette. The original artist's packs were downloaded from the author pages on itch.io. `selected_sources.json` records the source of every selected PNG, including small composites and recolors.
+These images replace the temporary WorldArt sprites. The selected art uses one 16px visual system by cookomn and the Endesga 32 palette. The original artist's packs were downloaded from the author pages on itch.io. `selected_sources.json` records the source of the original selection, including small composites and recolors.
 
 ## Artist and source packs
 
@@ -24,3 +24,6 @@ Additional decoration can use the artist's names directly: `tree_apple`, `tree_p
 
 `ground_grass_0/1` are sparse grass variations. `water_bank` is a transition tile only: use grass tiles for broad land and `water_deep` for broad water. Crop imagery is adapted to the original game names; some sprites are recolored or reuse crop types until dedicated art is made.
 
+## v0.2.0
+
+The Mine folder uses selected Dungeon Crypt Tileset tiles and props by cookomn. The Battle folder uses Pixel Monster Bestiary animation frames and Cozy Village / Cozy Farm props by the same artist. See the license files listed above. RiverGuardian draws the original turtle in code. The three-lane board reuses the same terrain, bridge, character and dungeon artwork used in the overworld.

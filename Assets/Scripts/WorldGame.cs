@@ -38,8 +38,9 @@ namespace FirstRain
             Application.targetFrameRate = 60;
             bool verify = Array.IndexOf(Environment.GetCommandLineArgs(), "-firstRainSmoke") >= 0;
             savePath = Path.Combine(Application.persistentDataPath, "first_rain_world.json");
-            if(verify) { savePath = null; NewGame(); gameObject.AddComponent<WorldSmoke>(); }
+            if(verify) { Application.runInBackground=true; savePath = Path.Combine(Application.temporaryCachePath,"FirstRainTest-"+Guid.NewGuid().ToString("N")+".json"); NewGame(); gameObject.AddComponent<WorldSmoke>(); }
             else Load();
+            PrepareExpedition();
             SetupScene();
             WorldCombat combat = GetComponent<WorldCombat>();
             if (combat == null) combat = gameObject.AddComponent<WorldCombat>();
@@ -53,6 +54,7 @@ namespace FirstRain
         private void Update()
         {
             if (State == null || PlayerTransform == null) return;
+            UpdateCare();
             float x = (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1 : 0) - (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1 : 0);
             float y = (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow) ? 1 : 0) - (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow) ? 1 : 0);
             Vector2 direction = InputBlocked ? Vector2.zero : new Vector2(x, y).normalized;
@@ -85,7 +87,7 @@ namespace FirstRain
                 }
             }
             if (Input.GetKeyDown(KeyCode.F5)) { Save(); Say("已保存进度。"); }
-            if (!InputBlocked) State.timeOfDay += Time.deltaTime / 360f;
+            if (!InputBlocked && !WorldCombat.Instance.Threatened) State.timeOfDay += Time.deltaTime / 360f;
             if (State.timeOfDay >= 1f) Sleep();
             State.playerX = PlayerTransform.position.x;
             State.playerY = PlayerTransform.position.y;
@@ -134,7 +136,7 @@ namespace FirstRain
             Vector3 target = PlayerTransform.position;
             float h=worldCamera.orthographicSize,w=h*worldCamera.aspect;
             target.x=Mathf.Clamp(target.x,w-.5f,(State.area==0?FarmW:WildW)-.5f-w);
-            target.y=Mathf.Clamp(target.y+(State.area==0?.8f:0f),h-.5f,(State.area==0?FarmH:WildH)-.5f-h);
+            target.y=Mathf.Clamp(target.y+(State.area==0?.8f:0f),h-(State.area==0?4.5f:.5f),(State.area==0?FarmH:WildH)-.5f-h);
             target.z=-10;
             worldCamera.transform.position = snap ? target : Vector3.Lerp(worldCamera.transform.position,target,Mathf.Clamp01(Time.deltaTime*12));
             if(cursor!=null) {
@@ -208,7 +210,7 @@ namespace FirstRain
             Vector2Int tile = TargetTile();
             index = tile.y * FarmW + tile.x;
             plot = null;
-            if (State.area != 0 || !Near(tile) || tile.x<7 || tile.x>11 || tile.y<6 || tile.y>9) return false;
+            if (State.area != 0 || !Near(tile) || !((tile.x>=7 && tile.x<=11 && tile.y>=6 && tile.y<=9) || (tile.x>=3 && tile.x<=16 && tile.y>=1 && tile.y<=2))) return false;
             plot = State.plots[index];
             return true;
         }
@@ -224,6 +226,7 @@ namespace FirstRain
             if (!FarmTarget(out WorldPlot p, out int index) || !p.tilled || p.crop >= 0) { Say("面向空田地播种。", false); return false; }
             if (SelectedSeed < 0 || SelectedSeed >= 8 || State.seeds[SelectedSeed] <= 0) { Say("这种种子不足。", false); return false; }
             p.crop = SelectedSeed; p.growth = 0; p.water = State.weather == 1 ? 1 : 0; p.care = 0;
+            p.fertilized = p.weeds = p.pruned = p.hasHarvested = false;
             State.seeds[SelectedSeed]--; Say("种下" + WorldCatalog.CropNames[SelectedSeed] + "。", true); RefreshPlot(index); return true;
         }
 
@@ -239,16 +242,20 @@ namespace FirstRain
             int id = p.crop;
             int amount = WorldCatalog.Yield[id];
             if (p.care >= 3 && Roll(100) < 35) amount++;
-            bool quality = Roll(100) < Math.Min(65, 10 + p.care * 10);
+            int qualityChance = Math.Min(65, 10 + p.care * 10 + (p.fertilized ? 10 : 0) - (p.weeds ? 12 : 0));
+            bool quality = Roll(100) < qualityChance;
             int trait = 0;
-            if (Roll(100) < Math.Min(50, 20 + p.care * 5)) trait = WorldCatalog.CropTraits[id, Roll(2)];
+            int traitChance = Math.Min(50, 20 + p.care * 5 + (p.fertilized ? 10 : 0));
+            if (State.farmEvent == 2) traitChance = Math.Min(60, traitChance + 10);
+            if (State.pets[0].owned && State.pets[0].form == 2 && State.pets[0].workX >= 0 && Math.Abs(index % FarmW - State.pets[0].workX) <= 1 && Math.Abs(index / FarmW - State.pets[0].workY) <= 1) traitChance = Math.Min(65, traitChance + 15);
+            if (Roll(100) < traitChance) trait = WorldCatalog.CropTraits[id, Roll(2)];
             State.produce[id] += amount;
             if (quality) State.qualityCounts[id] += amount;
             if (trait > 0) State.traitCounts[id * 5 + trait] += amount;
             if (Roll(100) < 30) State.seeds[id]++;
             if (trait == 3) State.seeds[id]++;
-            if (id == 2) { p.growth = 0; p.care = 0; }
-            else { p.crop = -1; p.growth = p.water = p.care = 0; }
+            if (id == 2) { p.growth = 0; p.care = 0; p.hasHarvested = true; p.pruned = false; p.fertilized = false; }
+            else { p.crop = -1; p.growth = p.water = p.care = 0; p.fertilized = p.weeds = p.pruned = p.hasHarvested = false; }
             if (!State.unlocked[3]) { State.unlocked[3] = State.unlocked[6] = true; Say("第一次收获！水芽菜与苔瓜种子已上架。", true); }
             else Say("收获" + WorldCatalog.CropNames[id] + " ×" + amount + "，" + (quality ? "优质" : "普通") + " · " + WorldCatalog.TraitNames[trait] + "。", true);
             RefreshPlot(index); return true;
@@ -264,7 +271,7 @@ namespace FirstRain
             State.caveTiles[index] = 1;
             State.stone += 1 + extra;
             if (Roll(100) < 12) { State.seeds[4]++; State.unlocked[4] = true; }
-            Say("挖开岩壁，得到石头" + (1 + extra) + "。", true); BuildMap(); return true;
+            if(extra>0) OreReward(t.x,t.y); else Say("挖开岩壁，得到石头" + (1 + extra) + "。", true); BuildMap(); return true;
         }
 
         public void UseSelectedTool()
@@ -302,11 +309,14 @@ namespace FirstRain
             if (State.area != 0 || id < 0 || id >= 4 || !State.pets[id].owned) { Say("请在农场为已入住宠物安排工作。", false); return; }
             State.pets[id].workX = Mathf.RoundToInt(PlayerTransform.position.x);
             State.pets[id].workY = Mathf.RoundToInt(PlayerTransform.position.y);
-            Say(WorldCatalog.PetNames[id] + "将在附近照料田地。", true);
+            Say(WorldCatalog.PetNames[id] + "将在附近照料田地。", true); BuildMap();
         }
 
         public void Sleep()
         {
+            int newWeeds = 0;
+            bool[] helped=new bool[4];
+            Array.Clear(State.gathered,0,State.gathered.Length);
             for (int i = 0; i < State.plots.Length; i++)
             {
                 WorldPlot p = State.plots[i];
@@ -314,34 +324,46 @@ namespace FirstRain
                 for (int pet = 0; pet < 4; pet++)
                 {
                     WorldPet worker = State.pets[pet];
-                    if (!worker.owned || worker.workX < 0 || Math.Abs(i % FarmW - worker.workX) > 1 || Math.Abs(i / FarmW - worker.workY) > 1) continue;
-                    if (pet == 0 || (pet == 3 && State.pond)) p.water = Math.Min(2, p.water + 1);
+                    int range = pet == 0 && worker.form == 1 ? 2 : 1;
+                    if (!worker.owned || worker.workX < 0 || Math.Abs(i % FarmW - worker.workX) > range || Math.Abs(i / FarmW - worker.workY) > range) continue;
+                    helped[pet]=true;
+                    if (pet == 0 || (pet == 3 && State.pond && State.storedWater>0)) p.water = Math.Min(2, p.water + 1);
                     if (pet == 1 && (p.crop == 0 || p.crop == 1 || p.crop == 3)) p.care++;
                     if (pet == 2 && p.crop == 2) p.care++;
                     if (worker.personality == 1) p.care++;
                 }
+                if(State.riverRestored && (p.crop==3||p.crop==6||p.crop==7)) p.water=Math.Max(1,p.water);
                 if (p.water > 0 || p.crop == 1)
                 {
                     if (p.growth < WorldCatalog.GrowDays[p.crop]) p.growth++;
                     if (p.water == 2) p.care++;
+                    if (p.fertilized) p.care++;
+                    if (p.crop == 4 && State.weather == 0) p.care++;
                     if (p.crop == 7 && State.weather == 1 && p.growth < WorldCatalog.GrowDays[p.crop]) p.growth++;
                 }
                 if (p.water > 0) p.water--;
+                if (newWeeds == 0 && !p.weeds && p.growth > 0 && p.growth < WorldCatalog.GrowDays[p.crop] && Roll(100) < 6) { p.weeds = true; newWeeds++; }
             }
+            for(int n=0;n<4;n++) if(helped[n])State.pets[n].bond++;
+            if(helped[3] && State.weather==0 && State.storedWater>0)State.storedWater--;
             State.playerHp=State.playerMaxHp; State.day++; State.timeOfDay = .22f; State.weather = State.forecast; State.forecast = Roll(100) < 35 ? 1 : 0; State.tripsToday = 0;
+            if(State.weather==1 && State.pond)State.storedWater=Math.Min(3,State.storedWater+1);
+            State.farmEvent = Roll(100) < 12 ? 1 : Roll(100) < 12 ? 2 : 0;
             if (State.weather == 1) foreach (WorldPlot p in State.plots) if (p.crop >= 0) p.water = Math.Min(2, p.water + 1);
+            if (State.farmEvent == 1) foreach (WorldPlot p in State.plots) if (p.crop >= 0) p.water = Math.Min(2, p.water + 1);
             CheckPetVisitors();
-            Say("第 " + State.day + " 天。今天" + (State.weather == 1 ? "下雨" : "晴朗") + "。", true);
+            Say("第 " + State.day + " 天。今天" + (State.weather == 1 ? "下雨" : "晴朗") + (State.farmEvent == 1 ? "，晨露滋润田地" : State.farmEvent == 2 ? "，田间生机活跃" : "") + "。", true);
             BuildMap();
         }
 
         private void CheckPetVisitors()
         {
-            bool waterCrop = false, berry = false; int vegetables = 0;
+            bool waterCrop = false, berry = false, bloomingFlower = false; int vegetables = 0;
             foreach (WorldPlot p in State.plots)
             {
                 if (p.crop == 3 || p.crop == 6) waterCrop = true;
                 if (p.crop == 2) berry = true;
+                if (p.crop == 5 && p.growth >= WorldCatalog.GrowDays[5]) bloomingFlower = true;
                 if (p.crop == 0 || p.crop == 1 || p.crop == 3) vegetables++;
             }
             bool[] eligible = { State.pond && waterCrop, vegetables >= 3, berry };
@@ -349,7 +371,7 @@ namespace FirstRain
             {
                 if (!eligible[i] || State.pets[i].owned || State.visitReady[i]) continue;
                 State.visitWait[i]++;
-                if (State.visitWait[i] >= 3 || Roll(100) < 45) State.visitReady[i] = true;
+                if (State.visitWait[i] >= 3 || Roll(100) < (i == 0 && State.weather == 1 ? 70 : 45) + (bloomingFlower ? 20 : 0)) State.visitReady[i] = true;
             }
         }
 
@@ -364,7 +386,7 @@ namespace FirstRain
         {
             if (id < 0 || id >= 4 || !State.pets[id].owned) return;
             if (!State.pets[id].inTeam && TeamCount() >= 3) { Say("队伍最多 3 只宠物。", false); return; }
-            State.pets[id].inTeam = !State.pets[id].inTeam; Say("已调整出战队伍。", true);
+            State.pets[id].inTeam = !State.pets[id].inTeam; Say("已调整出战队伍。", true); if(State.area==0) BuildMap();
         }
         private int TeamCount() { int count = 0; foreach (WorldPet p in State.pets) if (p.owned && p.inTeam) count++; return count; }
 
@@ -373,17 +395,17 @@ namespace FirstRain
         {
             if (State.pond || State.wood < 4 || State.stone < 2) { Say("浅水池需要 4 木材、2 石头。", false); return; }
             if(WouldFlood()) PlayerTransform.position=new Vector3(16,7,-.2f);
-            State.wood -= 4; State.stone -= 2; State.pond = true; Say("浅水池建好了，水生作物可能引来露珠兽。", true); BuildMap();
+            State.wood -= 4; State.stone -= 2; State.pond = true; State.storedWater=2; Say("浅水池建好了，水生作物可能引来露珠兽。", true); BuildMap();
         }
 
         public void AcceptQuest() { if (!State.questAccepted) { State.questAccepted = true; Say("主线开始：调查干涸河岸。", true); } }
         public void ExploreRiver()
         {
             if (State.area != 1 || State.tripsToday >= 2) { Say("今天的河岸调查已完成。", false); return; }
-            State.tripsToday++; State.wood++; State.stone++;
+            State.tripsToday++;
             for(int id=4;id<=5;id++) if(!State.unlocked[id]) { State.unlocked[id]=true; State.seeds[id]++; }
             if (State.questAccepted && State.riverClues < 3) State.riverClues++;
-            Say("调查河岸，获得木材和石头。线索 " + State.riverClues + "/3。", true);
+            Survey();
         }
         public void OnBossPacified() { if (!State.bossPacified) { State.bossPacified = true; State.wood += 3; State.stone += 2; Say("旱壳龟平静下来。回农场准备修复水路。", true); } }
         public void RestoreRiver()
@@ -396,7 +418,7 @@ namespace FirstRain
         {
             if (!State.riverRestored || State.bossRecruited || !State.pond || State.produce[3] < 2) { Say("收服旱壳龟需浅水池和 2 个水芽菜。", false); return; }
             State.Consume(3,2); State.bossRecruited = true; State.pets[3].owned = true; State.pets[3].personality = 1 + Roll(3);
-            State.pets[3].inTeam = TeamCount() < 3; Say("旱壳龟成为农场守护者。", true);
+            State.pets[3].inTeam = TeamCount() < 3; Say("旱壳龟成为农场守护者。", true); BuildMap();
         }
 
         public void TryInteract()
@@ -406,7 +428,14 @@ namespace FirstRain
             if (State.area == 0 && PlayerTransform.position.x > 20.5f && Mathf.Abs(PlayerTransform.position.y - 9) < 3) { EnterRiver(); return; }
             if (State.area == 1 && PlayerTransform.position.x < 3f && Mathf.Abs(PlayerTransform.position.y - 11) < 3) { EnterFarm(); return; }
             if (State.area == 1 && Vector2.Distance(PlayerTransform.position, new Vector2(25, 11)) < 2.2f) { EnterCave(); return; }
-            if (State.area == 2 && Vector2.Distance(PlayerTransform.position, new Vector2(2, 11)) < 2.2f) { ExitCave(); return; }
+            if (State.area == 2 && Vector2.Distance(PlayerTransform.position, new Vector2(2, 11)) < 2.2f) { SwitchFloor(State.caveFloor-1); return; }
+            if (State.area == 2 && Vector2.Distance(PlayerTransform.position, new Vector2(25, 15)) < 2.2f) { SwitchFloor(State.caveFloor+1); return; }
+            if(State.area==1 && RiverPickup())return;
+            if(State.area==0 && Vector2.Distance(PlayerTransform.position,new Vector2(4,11))<2.1f){
+                if(!State.questAccepted) AcceptQuest();
+                else Say(State.riverRestored?"回响树的新叶指向迷雾树林。":"沿东边的小路去河岸，过桥向北寻找紫晶。");
+                return;
+            }
             if (State.area == 1 && Vector2.Distance(PlayerTransform.position, new Vector2(21, 15)) < 2.2f) { ExploreRiver(); return; }
             Say("这里没有可交互的物品。", false);
         }
@@ -426,64 +455,5 @@ namespace FirstRain
         private void Say(string text, bool save) { Notice = text; if (save) Save(); }
         private int Roll(int max) { unchecked { State.rng = (int)((uint)State.rng * 1664525u + 1013904223u); } return (int)((uint)State.rng % (uint)max); }
 
-        private void NewGame()
-        {
-            State = new WorldState();
-            State.rng=Environment.TickCount;
-            State.seeds[0] = 3; State.seeds[1] = 2; State.seeds[2] = 1;
-            State.unlocked[0] = State.unlocked[1] = State.unlocked[2] = true;
-            for (int i = 0; i < State.plots.Length; i++) State.plots[i] = new WorldPlot();
-            for (int i = 0; i < State.pets.Length; i++) State.pets[i] = new WorldPet();
-            for (int y = 7; y <= 9; y++) for (int x = 8; x <= 10; x++) State.plots[y * FarmW + x].tilled = true;
-            for(int y=7;y<=9;y++) for(int x=8;x<=9;x++) {
-                var plot=State.plots[y*FarmW+x];
-                plot.crop=(x+y)%3;
-                plot.growth=WorldCatalog.GrowDays[plot.crop]-(y==8?1:0);
-                plot.water=1;
-            }
-            State.visitReady[1]=true;
-            GenerateCave(); State.forecast = Roll(100) < 35 ? 1 : 0; Save();
-        }
-
-        private void GenerateCave()
-        {
-            for (int y = 0; y < WildH; y++) for (int x = 0; x < WildW; x++)
-            {
-                int index = y * WildW + x;
-                bool room = (x >= 1 && x <= 7 && y >= 8 && y <= 14) || (x >= 12 && x <= 17 && y >= 8 && y <= 13);
-                State.caveTiles[index] = room ? 1 : (Roll(100) < 12 ? 2 : 0);
-            }
-            for (int x = 7; x <= 12; x++) State.caveTiles[11 * WildW + x] = 1;
-        }
-
-        public void Save()
-        {
-            if (State == null || string.IsNullOrEmpty(savePath)) return;
-            try
-            {
-                if (PlayerTransform != null) { State.playerX = PlayerTransform.position.x; State.playerY = PlayerTransform.position.y; }
-                Directory.CreateDirectory(Application.persistentDataPath);
-                string temp = savePath + ".tmp"; File.WriteAllText(temp, JsonUtility.ToJson(State, true)); File.Copy(temp, savePath, true); File.Delete(temp);
-            }
-            catch (Exception e) { Debug.LogWarning("保存世界失败：" + e.Message); }
-        }
-
-        private void Load()
-        {
-            if (!File.Exists(savePath)) { NewGame(); return; }
-            try
-            {
-                State = JsonUtility.FromJson<WorldState>(File.ReadAllText(savePath));
-                if (State == null || State.plots == null || State.plots.Length != FarmW * FarmH || State.caveTiles == null || State.caveTiles.Length != WildW * WildH) throw new Exception("存档不完整");
-                for (int i = 0; i < State.plots.Length; i++) if (State.plots[i] == null) State.plots[i] = new WorldPlot();
-                if (State.pets == null || State.pets.Length != 4) State.pets = new WorldPet[4];
-                for (int i = 0; i < 4; i++) if (State.pets[i] == null) State.pets[i] = new WorldPet();
-                if (State.visitReady == null || State.visitReady.Length != 3) State.visitReady = new bool[3];
-                if (State.visitWait == null || State.visitWait.Length != 3) State.visitWait = new int[3];
-                if (State.qualityCounts == null || State.qualityCounts.Length != 8) State.qualityCounts = new int[8];
-                if (State.traitCounts == null || State.traitCounts.Length != 40) State.traitCounts = new int[40];
-            }
-            catch (Exception e) { Debug.LogWarning("读取世界失败：" + e.Message); NewGame(); }
-        }
     }
 }

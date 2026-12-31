@@ -2,7 +2,7 @@ using System;
 
 namespace FirstRain
 {
-    [Serializable] public class WorldPlot
+    [Serializable] public partial class WorldPlot
     {
         public bool tilled;
         public int crop = -1;
@@ -11,7 +11,7 @@ namespace FirstRain
         public int care;
     }
 
-    [Serializable] public class WorldPet
+    [Serializable] public partial class WorldPet
     {
         public bool owned;
         public bool inTeam;
@@ -23,7 +23,7 @@ namespace FirstRain
         public int workY = -1;
     }
 
-    [Serializable] public class WorldState
+    [Serializable] public partial class WorldState
     {
         public int version = 1;
         public int day = 1;

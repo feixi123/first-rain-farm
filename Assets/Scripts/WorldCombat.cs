@@ -5,7 +5,7 @@ using UnityEngine;
 namespace FirstRain
 {
     /// <summary>地表与洞穴的即时战斗。敌人和宠物都是世界中的 SpriteRenderer 对象。</summary>
-    public sealed class WorldCombat : MonoBehaviour
+    public sealed partial class WorldCombat : MonoBehaviour
     {
         private sealed class Enemy
         {
@@ -125,6 +125,7 @@ namespace FirstRain
         {
             if (world == null) world = WorldGame.Instance;
             if (world == null || world.State == null || world.PlayerTransform == null) return;
+            if(Tactical) { if(Input.GetKeyDown(KeyCode.Escape)) EndDuel(false); return; }
             if (world.InputBlocked) return;
             int area = world.CurrentArea;
             int floor = world.CurrentFloor;
@@ -138,6 +139,10 @@ namespace FirstRain
             }
             if (area == 1 && world.CanSpawnBoss && boss == null) SpawnBoss();
             SynchronizeAllies();
+            if(Input.GetKeyDown(KeyCode.T) && StartDuel()) return;
+            if(Input.GetKeyDown(KeyCode.G)) TeamSkill();
+            if(Input.GetKeyDown(KeyCode.R)) Valve();
+            TickEffects();
             float dt = Time.deltaTime;
             attackCooldown = Mathf.Max(0f, attackCooldown - dt);
             hurtCooldown = Mathf.Max(0f, hurtCooldown - dt);
@@ -162,7 +167,7 @@ namespace FirstRain
             }
             enemies.Clear();
             boss = null;
-            wetTimer = 0f;
+            wetTimer = shieldTime = skillTime = 0f;
             if (world.CurrentArea == 1)
             {
                 SpawnEnemy(0, new Vector2(13, 10));
@@ -174,7 +179,8 @@ namespace FirstRain
                 int floor = Mathf.Max(1, world.CurrentFloor);
                 SpawnEnemy(1, new Vector2(10, 10));
                 SpawnEnemy(1, new Vector2(18, 8 + floor % 3));
-                SpawnEnemy(1, new Vector2(15, 12));
+                SpawnEnemy(floor>1?3:1, new Vector2(15, 12));
+                if(floor==3 && !world.State.dragonDefeated) SpawnEnemy(4,new Vector2(25,15));
             }
         }
 
@@ -200,10 +206,10 @@ namespace FirstRain
             GameObject node = new GameObject(kind == 2 ? "旱壳龟 Boss" : kind == 1 ? "洞穴爬行兽" : "干涸生物");
             node.transform.position = new Vector3(position.x, position.y, 0);
             SpriteRenderer renderer = node.AddComponent<SpriteRenderer>();
-            renderer.sprite = kind == 2 ? RiverGuardian.SpriteFor(true) : LoadWorldSprite(kind == 1 ? "enemy_mine_crawler" : "enemy_dry_mote", kind == 2 ? new Color(0.66f, 0.55f, 0.35f) : new Color(0.74f, 0.52f, 0.35f));
+            renderer.sprite = EnemyFrame(kind);
             renderer.sortingOrder = 30;
             if (kind == 2) node.transform.localScale = Vector3.one * 1.15f;
-            Enemy enemy = new Enemy { node = node, renderer = renderer, kind = kind, maxHp = kind == 2 ? 240 : kind == 1 ? 54 : 42, cooldown = 1.1f };
+            Enemy enemy = new Enemy { node = node, renderer = renderer, kind = kind, maxHp = kind==4 ? 180 : kind==3 ? 68 : kind == 2 ? 240 : kind == 1 ? 54 : 42, cooldown = 1.1f };
             enemy.hp = enemy.maxHp;
             CreateHealthBar(enemy);
             enemies.Add(enemy);
@@ -320,8 +326,9 @@ namespace FirstRain
                 ? Mathf.Abs(player.x - enemy.markedPoint.x) < 3f && Mathf.Abs(player.y - enemy.markedPoint.y) < 0.8f
                 : Vector2.Distance(player, enemy.markedPoint) < (enemy.kind == 2 ? 1.35f : 0.76f);
             SpawnEffect(enemy.markedPoint, wave ? splashSprite : hitSprite, wave ? new Vector2(4.5f, 1.1f) : Vector2.one * 1.25f, 0.23f);
+            if(hit && wave) { Vector2 push=player+Vector2.down; if(world.IsWalkable(push)) world.PlayerTransform.position=push; }
             if (hit) DamagePlayer(enemy.kind == 2 ? (enemy.phase == 2 ? 23 : 19) : 10);
-            if (enemy.kind == 2 && enemy.phase == 2 && enemies.Count < 4)
+            if (enemy.kind == 2 && enemy.phase == 2 && enemies.Count < 4 && enemies.Contains(enemy))
                 SpawnEnemy(0, (Vector2)enemy.node.transform.position + new Vector2(-2f, UnityEngine.Random.Range(-2f, 2f)));
         }
 
@@ -332,7 +339,7 @@ namespace FirstRain
             int resistance = 0;
             foreach (Ally ally in allies) if (ally.id == 3) resistance = 3;
             foreach(Ally ally in allies) if(world.State.pets[ally.id].personality==3) resistance++;
-            int actual = Mathf.Max(1, amount - resistance);
+            int actual = Mathf.Max(1, (shieldTime>0 ? amount/3 : amount) - resistance);
             world.State.playerHp = Mathf.Max(0, world.State.playerHp - actual);
             SpawnEffect(world.PlayerTransform.position, hitSprite, Vector2.one * 1.1f, 0.25f);
             if (world.State.playerHp <= 0)
@@ -348,7 +355,7 @@ namespace FirstRain
         private void DamageEnemy(Enemy enemy, int damage, bool fromPlayer)
         {
             if (enemy == null || enemy.hp <= 0) return;
-            if (enemy.kind == 2 && enemy.phase == 1) damage = wetTimer > 0f ? damage + 6 : Mathf.Max(1, damage - 4);
+            if (!Tactical && enemy.kind == 2 && enemy.phase == 1) damage = wetTimer > 0f ? damage + 6 : Mathf.Max(1, damage - 4);
             enemy.hp = Mathf.Max(0, enemy.hp - damage);
             enemy.renderer.color = new Color(1f, 0.71f, 0.67f);
             UpdateHealthBar(enemy);
@@ -372,11 +379,15 @@ namespace FirstRain
             }
             else
             {
-                RewardTeam(1);
+                if(enemy.kind==4) world.State.dragonDefeated=true;
+                RewardTeam(enemy.kind==4?3:1);
                 world.State.wood++;
-                if (world.CurrentArea == 2) world.State.stone++;
+                world.State.stone++;
+                if(UnityEngine.Random.Range(0,3)==0) world.State.seeds[UnityEngine.Random.Range(0,3)]++;
                 world.Say(fromPlayer ? "你击退敌人，获得了材料；宠物也成长了。" : "宠物击退敌人，获得了材料并增加亲密度。");
             }
+            if(enemy.kind==4) world.Say("晶翼龙已退让！靠近祭坛按 E 领取晶种。");
+            world.Save();
             Destroy(enemy.node);
         }
 
@@ -386,10 +397,9 @@ namespace FirstRain
             foreach (WorldPet pet in world.State.pets)
             {
                 if (!pet.owned || !pet.inTeam) continue;
-                int before = pet.bond;
-                pet.bond += bond;
-                int levels = pet.bond / 4 - before / 4;
-                pet.level = Mathf.Min(8, pet.level + levels);
+                pet.bond+=bond;
+                pet.xp+=bond;
+                while(pet.level<8 && pet.xp>=2*pet.level) {pet.xp-=2*pet.level; pet.level++;}
             }
             world.Save();
         }

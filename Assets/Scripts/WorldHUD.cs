@@ -6,7 +6,7 @@ namespace FirstRain
     /// <summary>俯视角世界的常驻 HUD。窗口不替换世界场景，只暂时暂停输入。</summary>
     public sealed class WorldHUD : MonoBehaviour
     {
-        private enum Window { None, Bag, Pets, Journal, Shop }
+        private enum Window { None, Bag, Pets, Journal, Shop, Workshop }
         private WorldGame world;
         private WorldCombat battle;
         private Window window;
@@ -19,6 +19,9 @@ namespace FirstRain
         private Texture2D normalButton;
         private Texture2D highlightButton;
         private Texture2D[] toolIcons;
+        private Texture2D[] cropIcons;
+        private Texture2D[] petIcons;
+        private Texture2D[] windowIcons;
         private float hintTimer;
         private string hint = "";
         private readonly Color ink = new Color(.18f,.125f,.135f,.95f);
@@ -35,6 +38,7 @@ namespace FirstRain
             world = WorldGame.Instance;
         }
 
+        internal void PreviewWorkshop(){Toggle(Window.Workshop);}
         public void OpenShop() { Toggle(Window.Shop); }
 
         private void OnDestroy()
@@ -47,11 +51,13 @@ namespace FirstRain
             if (world == null) world = WorldGame.Instance;
             if (battle == null) battle = WorldCombat.Instance;
             if (world == null || world.State == null) return;
+            if (battle != null && battle.Tactical) return;
             if (hintTimer > 0f) hintTimer -= Time.unscaledDeltaTime;
             if (Input.GetKeyDown(KeyCode.Escape)) Toggle(Window.None);
             if (Input.GetKeyDown(KeyCode.B)) Toggle(Window.Bag);
             if (Input.GetKeyDown(KeyCode.P)) Toggle(Window.Pets);
             if (Input.GetKeyDown(KeyCode.J)) Toggle(Window.Journal);
+            if (Input.GetKeyDown(KeyCode.V)) Toggle(Window.Workshop);
             if (window == Window.None)
             {
                 KeyCode[] keys = { KeyCode.Alpha1, KeyCode.Alpha2, KeyCode.Alpha3, KeyCode.Alpha4, KeyCode.Alpha5, KeyCode.Alpha6 };
@@ -125,6 +131,14 @@ namespace FirstRain
                 LoadIcon("WorldArt/tool_watering_can"), LoadIcon("WorldArt/tool_pickaxe"),
                 LoadIcon("WorldArt/mailbox"), LoadIcon("WorldArt/tool_sickle")
             };
+            string[] cropArt = { "crisp_leaf", "field_bean", "morning_berry", "water_sprout", "rock_root", "marigold", "moss_melon", "river_rice" };
+            cropIcons = new Texture2D[cropArt.Length];
+            for (int i = 0; i < cropArt.Length; i++) cropIcons[i] = LoadIcon("WorldArt/crop_" + cropArt[i] + "_mature");
+            string[] petArt = { "pet_dew", "pet_sprout", "pet_ember", "pet_turtle" };
+            petIcons = new Texture2D[petArt.Length];
+            for (int i = 0; i < petArt.Length; i++) petIcons[i] = LoadIcon("WorldArt/" + petArt[i]);
+            petIcons[3]=RiverGuardian.SpriteFor(false).texture;
+            windowIcons = new[] { LoadIcon("WorldArt/tool_basket"), LoadIcon("WorldArt/pet_dew"), LoadIcon("WorldArt/decor_mailbox"), LoadIcon("WorldArt/stall_blue"), LoadIcon("WorldArt/decor_crate") };
         }
 
         private Texture2D LoadIcon(string path)
@@ -173,11 +187,13 @@ namespace FirstRain
         private void OnGUI()
         {
             if (world == null || world.State == null) return;
+            if (battle == null) battle = WorldCombat.Instance;
+            if (battle != null && battle.Tactical) return;
             EnsureStyles();
             float w = 1280, h = 720;
             GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / w, Screen.height / h, 1));
             WorldState state = world.State;
-            DrawTop(w, state);
+            if(window==Window.None) DrawTop(w, state);
             if(window==Window.None) {
                 DrawToast(w,h);
                 DrawBottom(w,h,state);
@@ -188,7 +204,7 @@ namespace FirstRain
         private void DrawTop(float width, WorldState state)
         {
             Frame(new Rect(19,17,252,73), ink);
-            string area=state.area==0?"苔芽农场":state.area==1?(state.riverRestored?"初雨河岸":"干涸河岸"):"地下矿洞";
+            string area=state.area==0?"苔芽农场":state.area==1?(state.riverRestored?"初雨河岸":"干涸河岸"):"矿洞 第"+state.caveFloor+"层";
             Text(new Rect(34,22,150,31),area,heading);
             Text(new Rect(183,24,90,30),"第 "+state.day+" 天",label);
             Text(new Rect(34,56,226,25),TimeName(state.timeOfDay)+"   "+(state.weather==1?"雨":"晴")+"     明日"+(state.forecast==1?"有雨":"晴朗"),small);
@@ -218,13 +234,34 @@ namespace FirstRain
             string message = hintTimer > 0f ? hint : world.Notice;
             if (string.IsNullOrEmpty(message)) return;
             if(world.SelectedTool==1) message=WorldCatalog.CropNames[world.SelectedSeed]+" ×"+world.State.seeds[world.SelectedSeed]+"   "+message;
-            Frame(new Rect(19,575,422,43),ink);
-            Text(new Rect(32,576,398,41),message,small);
+            Frame(new Rect(19,549,422,43),ink);
+            Text(new Rect(32,550,398,41),message,small);
+            DrawNearPlot();
+        }
+
+        private void DrawNearPlot()
+        {
+            if (world.CurrentArea != 0 || world.PlayerTransform == null || world.State.plots == null) return;
+            Vector2 point = (Vector2)world.PlayerTransform.position + world.Facing;
+            int tx = Mathf.RoundToInt(point.x), ty = Mathf.RoundToInt(point.y);
+            if (tx < 0 || tx >= 24 || ty < 0 || ty >= 18) return;
+            WorldPlot plot = world.State.plots[ty * 24 + tx];
+            if (!plot.tilled || plot.crop < 0) return;
+            string moisture = plot.water <= 0 ? "干燥" : plot.water == 1 ? "湿润" : "饱水";
+            string line = WorldCatalog.CropNames[plot.crop] + "  成长 " + plot.growth + "/" + WorldCatalog.GrowDays[plot.crop]
+                + "  水分 " + moisture + (plot.fertilized ? "  已施肥" : "") + (plot.weeds ? "  有杂草" : "");
+            Frame(new Rect(19,508,422,34),ink);
+            Text(new Rect(30,509,401,29),line,small);
         }
 
         private void DrawBottom(float width, float height, WorldState state)
         {
             float y = height-85;
+            string guide = state.area == 0 ? "空格工具 · Q 换种 · Z 施肥 · X 除草 · C 修枝 · V 制作"
+                : state.area == 1 ? "F 攻击 · T 战术 · G 协同 · R 水阀 · E 调查/进洞"
+                : "F 攻击 · T 战术 · 挖岩壁 · 东偏北找楼梯，E 换层";
+            Frame(new Rect(19,y-33,640,29),ink);
+            Text(new Rect(30,y-32,619,26),guide,small);
             string[] tools = { "开垦","播种","浇水","挖掘","互动","收获" };
             Frame(new Rect(19,y,640,67),ink);
             for(int i=0;i<6;i++)
@@ -250,13 +287,17 @@ namespace FirstRain
             float x = (width - w) * 0.5f;
             float y = (height - h) * 0.5f;
             Frame(new Rect(x, y, w, h), ink);
-            string title = window == Window.Bag ? "背包与收成" : window == Window.Pets ? "农场伙伴" : window == Window.Shop ? "种子铺" : "回响树与任务";
-            Text(new Rect(x + 21, y + 14, w - 110, 38), title, heading);
+            string title = window == Window.Bag ? "背包与收成" : window == Window.Pets ? "农场伙伴" : window == Window.Shop ? "种子铺" : window == Window.Workshop ? "简易制作台" : "回响树与任务";
+            int iconIndex = (int)window - 1;
+            if (windowIcons != null && iconIndex >= 0 && iconIndex < windowIcons.Length && windowIcons[iconIndex] != null)
+                GUI.DrawTexture(new Rect(x + 20, y + 15, 35, 35), windowIcons[iconIndex]);
+            Text(new Rect(x + 64, y + 14, w - 155, 38), title, heading);
             if (Press(new Rect(x + w - 63, y + 14, 42, 39), "×")) { Toggle(Window.None); return; }
-            Text(new Rect(x+210,y+12,w-287,42),hintTimer>0f ? hint : world.Notice,small);
+            Text(new Rect(x+244,y+12,w-321,42),hintTimer>0f ? hint : world.Notice,small);
             if (window == Window.Bag) DrawBag(x, y, w, h, state);
             else if (window == Window.Pets) DrawPetWindow(x, y, w, h, state);
             else if (window == Window.Shop) DrawShop(x, y, w, h, state);
+            else if (window == Window.Workshop) DrawWorkshop(x, y, w, h, state);
             else DrawJournal(x, y, w, h, state);
         }
 
@@ -268,15 +309,44 @@ namespace FirstRain
             {
                 float ry = y + 92 + i * rowH;
                 Fill(new Rect(x + 21, ry, w - 42, rowH - 5), i % 2 == 0 ? deep : wood);
+                if (cropIcons[i] != null) GUI.DrawTexture(new Rect(x + 29, ry + 6, 32, 32), cropIcons[i]);
                 int quality = state.qualityCounts != null && state.qualityCounts.Length > i ? state.qualityCounts[i] : 0;
                 string details="";
                 for(int t=1;t<=4;t++) if(state.traitCounts[i*5+t]>0) details+=" "+WorldCatalog.TraitNames[t]+state.traitCounts[i*5+t];
-                Text(new Rect(x+32,ry+4,w-300,rowH-15),WorldCatalog.CropNames[i]+" ×"+state.produce[i]+"   单价 "+WorldCatalog.SellPrice[i]+"    优质 "+quality+"  "+details,small);
+                Text(new Rect(x+68,ry+4,w-336,rowH-15),WorldCatalog.CropNames[i]+" ×"+state.produce[i]+"   单价 "+WorldCatalog.SellPrice[i]+"    优质 "+quality+"  "+details,small);
                 if (Press(new Rect(x + w - 231, ry + 4, 95, rowH - 14), "出售", false, state.produce[i] > 0)) world.SellProduce(i);
                 if (Press(new Rect(x + w - 126, ry + 4, 95, rowH - 14), "购种", false, state.unlocked[i])) world.BuySeed(i);
             }
-            if (Press(new Rect(x + 23, y + h - 53, 244, 39), "蓄水瓶 · 水芽菜 ×2", false, state.produce[3] >= 2 && state.area != 0 && battle != null)) battle.UseWaterBottle();
+            if (Press(new Rect(x + 23, y + h - 53, 244, 39), "打开制作台 V")) Toggle(Window.Workshop);
             if (Press(new Rect(x + w - 233, y + h - 53, 210, 39), "前往种子铺")) Toggle(Window.Shop);
+        }
+
+        private void DrawWorkshop(float x, float y, float w, float h, WorldState state)
+        {
+            string[] names = { "简易口粮", "田豆饼", "晨莓果酱", "蓄水瓶", "根盾汤", "河芦团" };
+            string[] uses = { "恢复少量体力", "恢复较多体力", "赠送宠物增加亲密度", "削弱干裂、制造湿地", "短时减伤", "全队恢复" };
+            int[] crops = { 0, 1, 2, 3, 4, 7 };
+            Text(new Rect(x + 24, y + 58, w - 48, 30), "每份需要两份作物。制作后可在探险时使用。", small);
+            float rowH = Mathf.Min(73, (h - 144) / 6f);
+            for (int id = 0; id < 6; id++)
+            {
+                float ry = y + 96 + id * rowH;
+                Fill(new Rect(x + 22, ry, w - 44, rowH - 6), id % 2 == 0 ? deep : wood);
+                if (cropIcons[crops[id]] != null) GUI.DrawTexture(new Rect(x + 30, ry + 11, 37, 37), cropIcons[crops[id]]);
+                Text(new Rect(x + 75, ry + 3, 220, 30), names[id], label);
+                int stored = state.supplies != null && state.supplies.Length > id ? state.supplies[id] : 0;
+                int boosted = state.boostedSupplies != null && state.boostedSupplies.Length > id ? state.boostedSupplies[id] : 0;
+                Text(new Rect(x + 75, ry + 24, w - 342, 22), uses[id] + " · 普通 " + stored + " / 精选 " + boosted, small);
+                Text(new Rect(x + 75, ry + 44, w - 342, 20), "原料 " + WorldCatalog.CropNames[crops[id]] + " ×2", small);
+                if (Press(new Rect(x + w - 230, ry + 10, 91, rowH - 24), "制作", false, state.produce[crops[id]] >= 2)) world.CraftSupply(id);
+                if (id != 2 && Press(new Rect(x + w - 131, ry + 10, 100, rowH - 24), "使用", false, stored + boosted > 0))
+                {
+                    if (battle != null) battle.UseSupply(id);
+                    else world.UseHealingSupply(id);
+                }
+            }
+            if (Press(new Rect(x + 24, y + h - 64, 202, 34), "制作堆肥 · 菜1 木1", false, state.produce[0] > 0 && state.wood > 0)) world.MakeCompost();
+            Text(new Rect(x + 237, y + h - 64, w - 262, 34), "已有堆肥 ×" + state.compost + "    Z 施肥  ·  X 除草  ·  C 修枝", small);
         }
 
         private void DrawShop(float x, float y, float w, float h, WorldState state)
@@ -287,8 +357,9 @@ namespace FirstRain
             {
                 float ry = y + 95 + i * rowH;
                 Fill(new Rect(x + 22, ry, w - 44, rowH - 6), i % 2 == 0 ? deep : wood);
+                if (cropIcons[i] != null) GUI.DrawTexture(new Rect(x + 29, ry + 7, 32, 32), cropIcons[i]);
                 string name = state.unlocked[i] ? WorldCatalog.CropNames[i] : "尚未发现";
-                Text(new Rect(x + 34, ry + 3, w - 260, rowH - 10), name + "   生长 "+WorldCatalog.GrowDays[i]+" 天   种子库存 " + state.seeds[i] + "   /   " + WorldCatalog.SeedCost[i] + " 金", small);
+                Text(new Rect(x + 69, ry + 3, w - 295, rowH - 10), name + "   生长 "+WorldCatalog.GrowDays[i]+" 天   库存 " + state.seeds[i] + "   /   " + WorldCatalog.SeedCost[i] + " 金", small);
                 if (Press(new Rect(x + w - 205, ry + 4, 175, rowH - 14), "购买并选中", false, state.unlocked[i] && state.coins >= WorldCatalog.SeedCost[i]))
                 {
                     world.BuySeed(i);
@@ -307,16 +378,24 @@ namespace FirstRain
                 WorldPet pet = state.pets[i];
                 float ry = y + 94 + i * rowH;
                 Fill(new Rect(x + 22, ry, w - 44, rowH - 7), i % 2 == 0 ? deep : wood);
-                string status = pet.owned ? "等级 " + pet.level + "  ·  亲密 " + pet.bond + "  ·  " + (pet.inTeam ? "出战" : "休息") : "尚未入住";
-                Text(new Rect(x + 35, ry + 5, 455, 30), WorldCatalog.PetNames[i] + "   " + status, label);
+                if (petIcons[i] != null) GUI.DrawTexture(new Rect(x + 31, ry + 8, 43, 43), petIcons[i]);
+                string status = pet.owned ? "等级 " + pet.level + "  经验 " + pet.xp + "  亲密 " + pet.bond + "  ·  " + (pet.inTeam ? "出战" : "休息") : "尚未入住";
+                Text(new Rect(x + 82, ry + 5, 410, 30), WorldCatalog.PetNames[i] + "   " + status, label);
                 string personality = pet.owned ? "个性：" + PersonalityName(pet.personality) : VisitHint(i, state);
                 if (pet.owned && i < 3) personality += pet.form == 0 ? "  ·  形态待觉醒" : "  ·  " + FormName(i, pet.form);
-                Text(new Rect(x + 35, ry + 32, w - 290, 30), personality, small);
-                if (pet.owned && i < 3)
-                    Text(new Rect(x + 35, ry + 59, w - 355, 23), pet.level >= 3 && pet.bond >= 3 ? "可切换已解锁的进化形态" : "进化条件：等级 3、亲密 3", small);
+                Text(new Rect(x + 82, ry + 32, w - 365, 30), personality, small);
+                if (pet.owned)
+                {
+                    string work = pet.workX >= 0 ? "工作田块 " + pet.workX + "," + pet.workY : "未安排工作";
+                    string evolve = i < 3 ? (pet.level >= 3 && pet.bond >= 3 ? " · 可进化" : " · 进化需 Lv3/亲3") : "";
+                    Text(new Rect(x + w - 302, ry + 8, 268, 45), work + evolve, small);
+                }
                 float by = ry + rowH - 48;
                 if (pet.owned)
                 {
+                    if (Press(new Rect(x + 33, by + 4, 112, 30), "赠金盏花", false, state.produce[5] > 0)) world.GivePetGift(i, 5);
+                    if (Press(new Rect(x + 151, by + 4, 112, 30), "赠晨莓", false, state.produce[2] > 0)) world.GivePetGift(i, 2);
+                    if (Press(new Rect(x + 269, by + 4, 112, 30), "赠果酱", false, state.supplies != null && state.supplies.Length > 2 && state.supplies[2] + state.boostedSupplies[2] > 0)) world.GivePetJam(i);
                     if (Press(new Rect(x + w - 314, by, 92, 37), pet.inTeam ? "休息" : "出战")) world.TogglePetTeam(i);
                     if (Press(new Rect(x + w - 216, by, 98, 37), "安排工作", false, state.area == 0)) world.AssignPetWork(i);
                     if (i < 3 && Press(new Rect(x + w - 112, by, 84, 37), "进化", false, pet.level >= 3 && pet.bond >= 3))
