@@ -1,0 +1,15 @@
+Cozy Village Tileset - 16x16 Top-Down Village Tiles with Autotiles
+
+License: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+You may copy, modify, distribute and use this pack, including for commercial
+purposes, without asking permission. Credit is not required but is appreciated
+(for example: "Tiles: Cozy Village Tileset by cookomn").
+
+Please do not resell or redistribute the pack files themselves as-is or as part
+of another asset pack (a courtesy request, not a license restriction).
+
+Palette: Endesga 32 by Endesga (free to use).
+Art: every tile is built pixel by pixel from hand-placed pixel maps rendered
+by a script (see source/). No AI image generation was used.

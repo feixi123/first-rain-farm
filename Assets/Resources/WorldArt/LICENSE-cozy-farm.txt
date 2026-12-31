@@ -1,0 +1,14 @@
+Cozy Farm Crops & Tools - 16x16 Pixel Art Pack
+
+License: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+You may copy, modify, distribute and use this pack, including for commercial
+purposes, without asking permission. Credit is not required but is appreciated
+(e.g. "Farm art: Cozy Farm Crops & Tools by cookomn").
+
+Please do not resell or redistribute the pack files themselves as-is or as part
+of another asset pack (a courtesy request, not a license restriction).
+
+Palette: Endesga 32 by Endesga (free to use).
+Art: drawn pixel by pixel with a script; no AI image generation was used.
