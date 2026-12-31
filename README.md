@@ -1,3 +1,14 @@
+# 苔芽谷 · 河畔农庄美术试玩
+
+[v0.2.0-preview.1 下载](https://github.com/feixi123/first-rain-farm/releases/tag/v0.2.0-preview.1) · [试玩操作与构建说明](Docs/MeadowA.md)
+
+此分支在原游戏旁加入独立试玩场景 `Assets/MeadowA/MeadowA.unity`，包含可以收获的田地、跟随宠物和河岸怪物。以下为预览版实机截图。
+
+![河畔农庄](Docs/Meadow-Farm.png)
+![过桥](Docs/Meadow-Bridge.png)
+
+---
+
 # 苔芽谷 · 初雨
 
 一款俯视角像素农场游戏。种出带有随机特性的作物，邀请伙伴在田里帮忙，沿河岸进入矿洞。主线没有期限。
